@@ -1,0 +1,132 @@
+import { locate } from "./quote";
+import { findVague, formatMoney, isExcluded, isHedged, parseDeadline, parseMoney, saysFlexible, saysUnknown } from "./rules";
+import { isField } from "./score";
+import { FIELDS, type Evidence, type Kind, type Point, type Proposal, type Status, type Template } from "./types";
+
+type Verdict = Pick<Point, "status" | "reading" | "why" | "approvable">;
+const verdict = (status: Status, reading: string, why: string, approvable = false): Verdict => ({ status, reading, why, approvable });
+
+/** The wording rules. They run on the client's own words, whatever label the AI proposed. */
+function judge(kind: Kind, source: string, start: number, end: number, reading: string, now: Date): Verdict {
+  const words = source.slice(start, end);
+  const timing = kind === "deadline";
+  const money = kind === "budget";
+  const value = timing ? parseDeadline(words, now)?.reading : money ? (() => { const m = parseMoney(words, true); return m && formatMoney(m); })() : null;
+  const settled = value || reading;
+
+  if (isHedged(source, start, end)) return verdict("unclear", settled, "The wording is tentative, such as “maybe” or “if”.");
+  if (value) return verdict("confirmed", value, timing ? "A date or period is stated." : "An amount is stated.");
+  if ((timing || money) && saysFlexible(words, kind)) {
+    return verdict("flexible", timing ? "Flexible deadline" : "Open to quotes", "Deliberately left flexible.");
+  }
+  if (timing) return verdict("unclear", reading, "No date or period is stated.");
+  if (money) return verdict("unclear", reading, "No amount or range is stated.");
+  if (kind !== "deliverable" && findVague(words).length > 0) return verdict("unclear", reading, "This word can mean different things.");
+  return verdict("confirmed", reading, "Stated in the client’s words.");
+}
+
+function fromProposal(message: string, p: Proposal, evidence: Evidence, now: Date): Point {
+  const { start, end } = evidence;
+  const base = { id: isField(p.kind) ? p.kind : `${p.kind}-${start}-${end}`, evidence, added: null };
+  if (isExcluded(message, start, end)) {
+    return isField(p.kind)
+      ? { ...base, kind: p.kind, ...verdict("unclear", p.reading, "The client says this is not wanted. Please check.") }
+      : { ...base, id: `exclusion-${start}-${end}`, kind: "exclusion", ...verdict(evidence.match === "near" || isHedged(message, start, end) ? "unclear" : "confirmed", p.reading, "The client says this is not needed.") };
+  }
+  const v = judge(p.kind, message, start, end, p.reading, now);
+  if (v.status !== "unclear" && evidence.match === "near") return { ...base, kind: p.kind, ...v, status: "unclear", why: "Please check: the wording is close, not exact.", approvable: true };
+  if (v.status !== "unclear" && p.proposedLabel === "unclear") return { ...base, kind: p.kind, ...v, status: "unclear", why: "Not certain. Please check the client’s words.", approvable: true };
+  return { ...base, kind: p.kind, ...v };
+}
+
+const missing = (kind: Kind): Point => ({
+  id: kind, kind, status: "missing", reading: "", evidence: null, added: null, why: "Not mentioned in the message.", approvable: false,
+});
+
+/** When one field has several statements: a settled one wins, but two different settled ones conflict. */
+function mergeField(candidates: Point[]): Point | null {
+  const settled = candidates.filter((c) => c.status === "confirmed" || c.status === "flexible");
+  const first = settled[0] ?? candidates[0];
+  if (!first) return null;
+  const conflict = (first.kind === "deadline" || first.kind === "budget") && settled.find((c) => c.reading !== first.reading);
+  return conflict
+    ? { ...first, status: "unclear", approvable: false, why: `The message also says “${conflict.evidence!.text}”. Ask which is right.` }
+    : first;
+}
+
+export function buildPoints(message: string, proposals: Proposal[], template: Template, now: Date): { points: Point[]; rejected: number } {
+  let rejected = 0;
+  const found: Point[] = [];
+  for (const p of proposals) {
+    const evidence = locate(message, p.quote);
+    if (!evidence) { rejected++; continue; }
+    const point = fromProposal(message, p, evidence, now);
+    if (isField(point.kind) || !found.some((f) => f.id === point.id)) found.push(point);
+  }
+
+  const vague = findVague(message);
+  const evidenceAt = (start: number, end: number): Evidence => ({ source: "message", start, end, text: message.slice(start, end), match: "exact" });
+  const fields = FIELDS.map((field): Point => {
+    const merged = mergeField(found.filter((f) => f.kind === field));
+    if (merged) return merged;
+    // The rules look too, so a missed date, amount or vague word is not reported as missing.
+    if (field === "deadline" || field === "budget") {
+      const money = field === "budget" ? parseMoney(message) : null;
+      const hit = field === "deadline" ? parseDeadline(message, now) : money && { ...money, reading: formatMoney(money) };
+      if (hit) {
+        return { id: field, kind: field, evidence: evidenceAt(hit.start, hit.end), added: null,
+          ...verdict("unclear", hit.reading, "Found by the rules only. Please check.", !isHedged(message, hit.start, hit.end)) };
+      }
+      const term = vague.find((t) => t.about === field);
+      if (term) {
+        const e = evidenceAt(term.start, term.end);
+        return { id: field, kind: field, evidence: e, added: null, ...judge(field, message, term.start, term.end, "", now) };
+      }
+    }
+    return missing(field);
+  });
+
+  const others = found.filter((f) => !isField(f.kind));
+  const extras = template === "website" ? (["pages", "hosting"] as const).filter((k) => !others.some((o) => o.kind === k)).map(missing) : [];
+  const flags = vague
+    .filter((t) => {
+      if (t.about !== "style") return false; // timing and price words belong to their own field
+      return !others.some((o) => o.status === "unclear" && o.evidence && o.evidence.start < t.end && t.start < o.evidence.end);
+    })
+    .map((t): Point => ({ id: `vague-${t.start}`, kind: "vague", evidence: evidenceAt(t.start, t.end), added: null,
+      ...verdict("unclear", "", "This word can mean different things.") }));
+
+  const order: Kind[] = ["pages", "hosting", "feature", "constraint", "style", "vague", "exclusion"];
+  const rest = [...others, ...extras, ...flags].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || (a.evidence?.start ?? 0) - (b.evidence?.start ?? 0));
+  return { points: [...fields, ...rest], rejected };
+}
+
+/** Reads one pasted reply. The result is only a suggestion until a person approves it. */
+export function proposeAnswer(point: Point, reply: string, now: Date): Point | null {
+  const text = reply.trim();
+  if (!text) return null;
+  const evidence: Evidence = { source: "reply", start: 0, end: text.length, text, match: "exact", reply: text };
+  const v = judge(point.kind === "vague" ? "style" : point.kind, text, 0, text.length, "", now);
+  const next = { ...point, evidence, added: null };
+  if (saysUnknown(text) && !v.reading) {
+    return { ...next, ...verdict("dontknow", "Client does not know yet", "The client says they do not know.") };
+  }
+  return { ...next, ...v, why: v.status === "confirmed" ? "Stated in the client’s reply." : v.why };
+}
+
+/** Text typed by the person using the app. It never counts as the client's words. */
+export function addByHand(point: Point, typed: string, now: Date): Point {
+  const text = typed.trim();
+  if (!text) return { ...point, ...missing(point.kind), id: point.id, why: "Cleared by you." };
+  const v = judge(point.kind === "vague" ? "style" : point.kind, text, 0, text.length, "", now);
+  return { ...point, evidence: null, added: text, ...v, why: v.status === "confirmed" ? "Added by you." : `Added by you. ${v.why}` };
+}
+
+export const approve = (p: Point): Point => p.approvable ? { ...p, status: "confirmed", approvable: false, why: "Checked and approved by you." } : p;
+
+export function mark(p: Point, status: "dontknow" | "flexible"): Point {
+  if (status === "flexible" && p.kind !== "deadline" && p.kind !== "budget") return p;
+  const label = status === "dontknow" ? "I don’t know" : p.kind === "deadline" ? "Flexible deadline" : "Open to quotes";
+  return { ...p, status, reading: label, evidence: null, added: null, approvable: false, why: "Marked by you." };
+}
+

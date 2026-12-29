@@ -1,0 +1,23 @@
+# Measuring error rates
+
+| File | What goes in it |
+| --- | --- |
+| `practice.json` | Three requests written by AI to show the format. **Do not count them in any published result.** |
+| `tuning.json` | The team's 24 tuning requests, 5 of them Hinglish. Use these to improve the prompt and rules. |
+| `held-back.json` | The team's 16 held-back requests, 3 of them Hinglish. Do not change the prompt or rules after looking at these results. |
+
+Copy the shape of `practice.json`. Rules for labels:
+
+- Copy every `quote` exactly from the message, including spelling mistakes.
+- `status` is `confirmed` if the words settle the point, `unclear` if they are vague or tentative, `flexible` if the client says so on purpose.
+- `vague` lists words that could mean different things.
+- Two people label each request separately, then agree on one version. Write down where they disagreed.
+- Use real requests only with permission, and take out names, numbers and addresses.
+
+```
+npm run eval tuning -- --check     checks the labels, free
+npm run eval tuning                runs the test, uses AI credit
+npm run eval held-back             run this once, at the end
+```
+
+Each run compares BriefReady with a plain prompt on the same model and saves `results-<set>.md`, including every mistake.
