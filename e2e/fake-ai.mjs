@@ -11,5 +11,23 @@ const CAFE = [
 globalThis.fetch = async (url, init) => {
   if (!String(url).includes("adaptionlabs.ai")) return real(url, init);
   if (JSON.parse(init.body).messages[1].content.includes("BREAK")) return new Response("down", { status: 401 });
+  const { messages } = JSON.parse(init.body);
+  if (messages[0].content.startsWith("You help a freelancer")) {
+    const asked = messages[1].content;
+    if (asked.includes("NOOPTIONS")) return new Response("down", { status: 401 });
+    const number = (name) => Number(new RegExp(`^(\\d+)\\. ${name}:`, "m").exec(asked)?.[1] ?? 0);
+    const chosen = /Deliverable: A billing and stock system/.test(asked);
+    const o = (text, quote = "") => ({ text, quote });
+    const questions = [
+      { number: number("Deliverable"), options: [o("A billing and stock system", "losing money somewhere"), o("A customer complaint tracker", "words the client never wrote"), o("Something modern"), o("A ₹50,000 package")] },
+      { number: number("Deadline"), options: chosen ? [o("4 to 6 weeks: billing and stock", "losing money somewhere"), o("3 weeks: billing only")] : [o("8 to 10 weeks: the whole shop"), o("20 January 2030")] },
+      { number: number("Definition of done"), options: [o("One full day of real bills matches the cash count")] },
+    ].filter((q) => q.number);
+    return Response.json({ choices: [{ finish_reason: "stop", message: { content: JSON.stringify({ questions }) } }], usage: { prompt_tokens: 1, completion_tokens: 1 } });
+  }
+  if (messages[1].content.includes("software solution")) {
+    const points = [{ kind: "deliverable", proposedLabel: "unclear", quote: "Can you develop a software solution for my business?", reading: "Software for the business" }];
+    return Response.json({ choices: [{ finish_reason: "stop", message: { content: JSON.stringify({ points }) } }], usage: { prompt_tokens: 1, completion_tokens: 1 } });
+  }
   return Response.json({ choices: [{ finish_reason: "stop", message: { content: JSON.stringify({ points: CAFE }) } }], usage: { prompt_tokens: 1, completion_tokens: 1 } });
 };

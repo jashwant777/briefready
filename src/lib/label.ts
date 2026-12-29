@@ -1,5 +1,5 @@
 import { locate } from "./quote";
-import { afterWithout, findVague, formatMoney, isExcluded, isHedged, isNonAnswer, isQuestion, mentionsUnknown, parseDeadline, parseMoney, saysFlexible, saysUnknown, startsWithNo } from "./rules";
+import { afterWithout, findVague, formatMoney, hasSecondAmount, isCircular, isEarliest, isExcluded, isHedged, isNonAnswer, isOpinion, isQuestion, mentionsUnknown, onlyVague, parseDeadline, parseMoney, saysFlexible, saysUnknown, startsWithNo } from "./rules";
 import { isField } from "./score";
 import { EXTRAS, missing, TEMPLATES } from "./templates";
 import { FIELDS, type Evidence, type Kind, type Point, type Proposal, type Status, type Template } from "./types";
@@ -13,19 +13,25 @@ function judge(kind: Kind, source: string, start: number, end: number, reading: 
   const timing = kind === "deadline";
   const money = kind === "budget";
   const date = timing ? parseDeadline(words, now) : null;
-  const value = timing ? date?.reading : money ? (() => { const m = parseMoney(words, true); return m && formatMoney(m); })() : null;
+  const amount = money ? parseMoney(words, true) : null;
+  const value = timing ? date?.reading : amount && formatMoney(amount);
   const settled = value || reading;
 
   if (isHedged(source, start, end)) return verdict("unclear", settled, "The wording is tentative, such as “maybe” or “if”.");
   if (isQuestion(source, kind, start, end)) return verdict("unclear", settled, "The client is asking, not deciding.");
   if (date?.past) return verdict("unclear", date.reading, "This date has already passed.");
+  if (date?.dated && isEarliest(source.slice(0, start + date.start))) return verdict("unclear", "", "This is the earliest date, not the date it is needed by.");
+  if (date?.other) return verdict("unclear", "", `Two dates are stated, and “${date.other}” does not match the other one. Ask which is right.`);
+  if (amount && hasSecondAmount(words, amount)) return verdict("unclear", "", "More than one amount is stated. Ask for the total.");
   if (value) return verdict("confirmed", value, timing ? "A date or period is stated." : "An amount is stated.");
   if ((timing || money) && saysFlexible(words, kind)) {
     return verdict("flexible", timing ? "Flexible deadline" : "Open to quotes", "Deliberately left flexible.");
   }
   if (timing) return verdict("unclear", reading, "No date or period is stated.");
   if (money) return verdict("unclear", reading, "No amount or range is stated.");
-  if (kind !== "deliverable" && findVague(words).length > 0) return verdict("unclear", reading, "This word can mean different things.");
+  if (kind === "definitionOfDone" && isCircular(words)) return verdict("unclear", reading, "This does not say how anyone can tell. Ask what must work or be delivered.");
+  if (kind === "definitionOfDone" && isOpinion(words)) return verdict("unclear", reading, "This is an opinion, so nobody can check it. Ask what must work or be delivered.");
+  if (kind === "deliverable" ? onlyVague(words) : findVague(words).length > 0) return verdict("unclear", reading, "This word can mean different things.");
   return verdict("confirmed", reading, "Stated in the client’s words.");
 }
 
@@ -118,7 +124,7 @@ export function proposeAnswer(point: Point, reply: string, now: Date): Point | n
   if (!text) return null;
   const evidence: Evidence = { source: "reply", start: 0, end: text.length, text, match: "exact", reply: text };
   const v = judge(point.kind === "vague" ? "style" : point.kind, text, 0, text.length, "", now);
-  const next = { ...point, evidence, added: null };
+  const next = { ...point, evidence, added: null, picked: undefined };
   if (saysUnknown(text) && !v.reading) {
     return { ...next, ...verdict("dontknow", "Client does not know yet", "The client says they do not know.") };
   }
@@ -130,9 +136,9 @@ export function proposeAnswer(point: Point, reply: string, now: Date): Point | n
 /** Text typed by the person using the app. It never counts as the client's words. */
 export function addByHand(point: Point, typed: string, now: Date): Point {
   const text = typed.trim();
-  if (!text) return { ...point, ...missing(point.kind), id: point.id, why: "Cleared by you." };
+  if (!text) return { ...point, ...missing(point.kind), picked: undefined, id: point.id, why: "Cleared by you." };
   const v = judge(point.kind === "vague" ? "style" : point.kind, text, 0, text.length, "", now);
-  return { ...point, evidence: null, added: text, ...v, why: v.status === "confirmed" ? "Added by you." : `Added by you. ${v.why}` };
+  return { ...point, evidence: null, added: text, picked: undefined, ...v, why: v.status === "confirmed" ? "Added by you." : `Added by you. ${v.why}` };
 }
 
 export const approve = (p: Point): Point => p.approvable ? { ...p, status: "confirmed", approvable: false, why: "Checked and approved by you." } : p;
@@ -140,6 +146,15 @@ export const approve = (p: Point): Point => p.approvable ? { ...p, status: "conf
 export function mark(p: Point, status: "dontknow" | "flexible"): Point {
   if (status === "flexible" && p.kind !== "deadline" && p.kind !== "budget") return p;
   const label = status === "dontknow" ? "I don’t know" : p.kind === "deadline" ? "Flexible deadline" : "Open to quotes";
-  return { ...p, status, reading: label, evidence: null, added: null, approvable: false, why: "Marked by you." };
+  return { ...p, status, reading: label, evidence: null, added: null, picked: undefined, approvable: false, why: "Marked by you." };
 }
 
+
+/** Other open questions that a reply seems to answer. It only points them out: each one still needs its own approval. */
+export function alsoAnswers(point: Point, reply: string, points: Point[], now: Date): Kind[] {
+  const open = (kind: Kind) => kind !== point.kind && points.some((p) => p.kind === kind && (p.status === "missing" || p.status === "unclear"));
+  const found: Kind[] = [];
+  if (open("deadline") && parseDeadline(reply, now)) found.push("deadline");
+  if (open("budget") && parseMoney(reply)) found.push("budget");
+  return found;
+}

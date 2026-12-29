@@ -14,6 +14,20 @@ const MEANING: Record<ExtraKey, string> = {
   footage: "how much raw footage there is, or how it will be sent",
   posting: "which platforms to use, or how many posts",
   approvals: "who approves posts before they go out",
+  modules: "which jobs the software must handle, such as billing, stock or staff",
+  users: "who will use the software, how many people, or on which devices",
+  platforms: "Android, iPhone or both",
+  accounts: "whether people sign in, or what is saved about them",
+  systems: "which existing tools or files must be connected",
+  volume: "how many messages, records or tasks there are",
+  screens: "how many screens, or which ones, need a design",
+  handoff: "which design files are needed at the end",
+  shots: "how many photos, or of what",
+  location: "where or when the photos will be taken",
+  wordcount: "how many pieces or words",
+  audience: "who will read it",
+  goal: "what the marketing should achieve",
+  adspend: "how much goes to the ad platform, or who pays it",
 };
 
 const replyFor = (extras: ExtraKey[]) => z.object({

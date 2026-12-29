@@ -2,7 +2,8 @@ import * as chrono from "chrono-node";
 import type { Kind, Template } from "./types";
 
 const HEDGE = /\b(maybe|may be|probably|perhaps|possibly|if|might|may (?:need|want|add)|not sure|unsure|thinking (?:of|about)|ideally|shayad)\b/i;
-const NEGATION_BEFORE = /\b(?:do(?:es)?\s?n['’]?t (?:need|want)|do(?:es)? not (?:need|want)|wo\s?n['’]?t (?:need|want)|will not (?:need|want)|do(?:\s?n['’]?t| not) (?:add|include|put|make)|no need (?:for|of|to have)|not looking for)\b/i;
+// "I don't want to spend too much" is a limit, not something refused.
+const NEGATION_BEFORE = /\b(?:do(?:es)?\s?n['’]?t (?:need|want)|do(?:es)? not (?:need|want)|wo\s?n['’]?t (?:need|want)|will not (?:need|want)|do(?:\s?n['’]?t| not) (?:add|include|put|make)|no need (?:for|of|to have)|not looking for)\b(?!\s+to\s+(?:spend|pay|waste|overpay|overspend|lose|miss|wait|worry|delay|rush|compromise))/i;
 const NEGATION_AFTER = /\b(?:(?:not|isn['’]?t|aren['’]?t) (?:needed|required|necessary)|nahi chahiye|nahin chahiye|mat (?:rakhna|banana|dalna))\b/i;
 // "No blog", "without a cart", "not a shop". Phrases such as "no later than" and "I have no website" are not refusals.
 const NO = "(?<!\\b(?:have|has|had|is|are|got|there['’]?s)\\s+)\\bno (?!later|more|less|rush|hurry|problem|issue|fixed|idea|clue|doubt|longer|budget|deadline|specific|particular|preference|need)|\\bwithout (?!(?:any )?(?:delay|fail|compromis))|\\bnot (?:(?:be|have|include|use) )?(?=(?:an?|any|the)\\b)";
@@ -84,11 +85,22 @@ const ACKNOWLEDGED = /^\W*(?:ok(?:ay)?|k|sure|fine|great|cool|thanks?|thank you|
 const YES_NO = /^\W*(?:yes|yeah|yep|no|nope|haan?|nahi)\W*$/i;
 const PUT_OFF = /\b(?:(?:i|we)(?:['’]?ll| will)|let me) (?:check|think|see|ask|confirm|decide|tell you|let you know|get back)(?=\W*$|\W+(?:and|with|later|soon|to you|about|on)\b)/i;
 
+/** "Not before 5 March" gives the earliest day, not the day the work is needed. */
+export const isEarliest = (before: string) => /\b(?:not? (?:before|earlier than|sooner than)|(?:only )?after|starting(?: from)?|start(?:s|ing)? on|from)\s+(?:the\s+)?$/i.test(before);
+/** "When I am happy" is how payment arguments start: two people can disagree about it. */
+export const isOpinion = (words: string) => /\b(?:happy|satisfied|(?:i|we|client) (?:really )?(?:likes?|loves?)|looks? (?:good|nice|great|right|perfect|ok(?:ay)?)|feels? (?:good|right)|good enough|perfect|pasand|accha lage)\b/i.test(words);
+
+/** "When it is finished" repeats the question. */
+export const isCircular = (words: string) => /^\W*(?:(?:when|once|after|jab)\s+)?(?:(?:i|we|you)\s+(?:say|think|feel)\s+)?(?:it|its|it['’]s|the (?:work|project|job)|everything|all(?: work)?|sab)?\s*(?:is\s+|are\s+|ho\s+)?(?:all\s+)?(?:finished|done|completed?|ready|over|jaye)\W*$/i.test(words);
+
+/** "b but with a logo" changes an option, so a person has to write down what was meant. */
+const LETTER_AND_MORE = /^\W*(?:\d{1,2}\W*)?(?:option\s+)?(?:[bc]\s+[\p{L}\p{N}]|a\s+(?:but|and|with|plus|or)\b)/iu;
+
 /** A reply that was sent but does not answer what was asked. */
 export function isNonAnswer(reply: string, kind: Kind): boolean {
   const t = reply.trim();
-  if (/\?\W*$/.test(t) || ACKNOWLEDGED.test(t) || PUT_OFF.test(t)) return true;
-  return YES_NO.test(t) && kind !== "hosting" && kind !== "exclusion";
+  if (/\?\W*$/.test(t) || ACKNOWLEDGED.test(t) || /^\W*(?:\d{1,2}\W*)?(?:option\s+)?[a-z]\W*$/i.test(t) || LETTER_AND_MORE.test(t) || PUT_OFF.test(t)) return true;
+  return YES_NO.test(t) && kind !== "hosting" && kind !== "accounts" && kind !== "exclusion";
 }
 
 /** "Without a cart" refuses a cart, but "no prices without login" asks for one. Code cannot tell, so the client is asked. */
@@ -103,6 +115,10 @@ export const startsWithNo = (words: string) => REFUSED_START.test(words);
 export const mentionsUnknown = (text: string) => UNKNOWN.test(text);
 export const saysUnknown = (text: string) => UNKNOWN.test(text) && !/\b(?:know|idea|sure|clue)\b.*\bbut\b/i.test(text);
 
+/** True when nothing is left once the vague words are taken out, such as "cheap" or "something nice". */
+export const onlyVague = (words: string) =>
+  findVague(words).length > 0 && !/[\p{L}\p{N}]/u.test(findVague(words).reduceRight((s, v) => s.slice(0, v.start) + s.slice(v.end), words).replace(/\b(?:something|a|an|the|very|and)\b/gi, ""));
+
 export function saysFlexible(text: string, field: "deadline" | "budget"): boolean {
   if (/\b(?:not|n['’]t|isnt|less) (?:very |too |really )?flexible\b/i.test(text)) return false;
   return field === "deadline"
@@ -110,8 +126,8 @@ export function saysFlexible(text: string, field: "deadline" | "budget"): boolea
     : /\bflexible\b|\bopen to quotes?\b|\bquote me\b/i.test(text);
 }
 
-export interface Money { low: number; high: number; currency: string | null }
-const MONEY = /(₹|\brs\.?|\binr|\$|\busd|€|£)?\s*(\d[\d,]*(?:\.\d+)?)\s*(k|lakhs?|lacs?|thousand|hazaa?r|crores?|cr)?\b(?:\s*(?:-|–|—|to|se)\s*(?:₹|rs\.?|inr|\$|usd|€|£)?\s*(\d[\d,]*(?:\.\d+)?)\s*(k|lakhs?|lacs?|thousand|hazaa?r|crores?|cr)?\b)?(\s*(?:rupees?|rs\b|inr|dollars?))?/gi;
+export interface Money { low: number; high: number; currency: string | null; /** "month" in "10k per month". */ per?: string; /** "at least 20k" and "up to 20k" are limits, not the amount itself. */ limit?: "least" | "most" }
+const MONEY = /(₹|\brs\.?|\binr|\$|\busd|€|£)?\s*(\d[\d,]*(?:\.\d+)?)\s*(k|lakhs?|lacs?|l|thousand|hazaa?r|crores?|cr)?\b(?:\s*(?:-|–|—|to|se|(?<=\bbetween\s[^.;\n]{1,20})and)\s*(?:₹|rs\.?|inr|\$|usd|€|£)?\s*(\d[\d,]*(?:\.\d+)?)\s*(k|lakhs?|lacs?|l|thousand|hazaa?r|crores?|cr)?\b)?(\s*(?:rupees?|rs\b|inr|dollars?|usd))?/gi;
 
 function scale(unit: string | undefined): number {
   if (!unit) return 1;
@@ -124,54 +140,95 @@ export function parseMoney(text: string, topicIsMoney = false): (Money & { start
   for (const m of text.matchAll(MONEY)) {
     const [whole, symbol, a, unitA, b, unitB, word] = m;
     if (!symbol && !unitA && !unitB && !word && !(topicIsMoney && a!.replace(/\D/g, "").length >= 3)) continue;
+    const per = /^\s*(?:\/\s*|(?:per|a|each|every)\s+)(hour|day|week|month|year|post|video|reel|page|word|photo|article)\b/i.exec(text.slice(m.index + whole.length))?.[1]?.toLowerCase();
     // "300 product photos" is a quantity, not a price.
-    if (!symbol && !word && /^\s*(?:[\p{L}-]+\s+)?(?:photos?|images?|pictures?|products?|items?|pages?|words?|posts?|videos?|reels?|people|users?|customers?|minutes?|hours?|days?|weeks?|months?)\b/iu.test(text.slice(m.index + whole.length))) continue;
+    if (!symbol && !word && !per && /^\s*(?:[\p{L}-]+\s+)?(?:photos?|images?|pictures?|products?|items?|pages?|words?|posts?|videos?|reels?|people|users?|customers?|minutes?|hours?|days?|weeks?|months?)\b/iu.test(text.slice(m.index + whole.length))) continue;
+    if (/^l$/i.test(unitA ?? unitB ?? "") && !symbol && !word && !topicIsMoney) continue; // "5 L" could be litres
     const num = (s: string) => Number(s.replaceAll(",", ""));
     const low = num(a!) * scale(unitA ?? unitB);
     const high = b ? num(b) * scale(unitB ?? unitA) : low;
     if (high < low || high === 0) continue;
     const mark = `${symbol ?? ""}${word ?? ""}`.toLowerCase();
-    const currency = /₹|rs|inr|rup/.test(mark) ? "₹" : /\$|usd|dollar/.test(mark) ? "$" : /€|£/.test(mark) ? mark.trim() : null;
+    const currency = /\$|usd|dollar/.test(mark) ? "$" : /₹|rs|inr|rup/.test(mark) ? "₹" : /€|£/.test(mark) ? mark.trim() : null;
     const lead = whole.length - whole.trimStart().length;
-    return { low, high, currency, start: m.index + lead, end: m.index + whole.trimEnd().length };
+    const before = text.slice(0, m.index + lead);
+    const limit = /\b(?:up ?to|under|below|less than|(?:no|not) (?:more|above|over|higher) than|not (?:above|over)|max(?:imum)?(?: of)?|within|(?:ca|wo)n['’]?t (?:go|spend) (?:above|over|more than))[\s:]*$/i.test(before) ? "most"
+      : /\b(?:at least|above|over|more than|min(?:imum)?(?: of)?|(?:no|not) less than|starting (?:at|from))[\s:]*$/i.test(before) ? "least" : undefined;
+    return { low, high, currency, ...(per && { per }), ...(limit && { limit }), start: m.index + lead, end: m.index + whole.trimEnd().length };
   }
   return null;
 }
 
 export function formatMoney(m: Money): string {
   const n = (v: number) => (m.currency ?? "") + v.toLocaleString(m.currency === "$" ? "en-US" : "en-IN");
-  return m.low === m.high ? n(m.low) : `${n(m.low)} to ${n(m.high)}`;
+  const amount = m.low === m.high ? n(m.low) : `${n(m.low)} to ${n(m.high)}`;
+  return (m.limit === "most" ? `up to ${amount}` : m.limit === "least" ? `${amount} or more` : amount) + (m.per ? ` per ${m.per}` : "");
 }
+
+/** "20,000 now and 30,000 later" holds two amounts, and code cannot tell which one is the budget. */
+export function hasSecondAmount(text: string, first: Money & { end: number }): boolean {
+  let from = first.end;
+  for (let m = parseMoney(text.slice(from), true); m; m = parseMoney(text.slice(from), true)) {
+    const year = m.low >= 2020 && m.low <= 2040 && !m.currency;
+    if (!year && (m.low !== first.low || m.high !== first.high)) return true;
+    from += m.end;
+  }
+  return false;
+}
+
+const A_PERIOD = /\b(?:in|within)\s+(?:about\s+)?an?\s+(?:week|month)\b|^\W*an?\s+(?:week|month)\W*$/i;
+/** "15 Feb" is read by the British rules, but they take "Feb 15" to mean the year 2015. */
+const MONTH_FIRST = /\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+\d{1,2}(?:st|nd|rd|th)?\b(?!\s*[:/])/i;
 
 const DURATION = /\b(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|ek|do|teen|char)\s*(?:-|–|to)?\s*\d*\s*(?:days?|weeks?|months?|din|haft[ea]|mahin[ea])\b/i;
 
+const LOOSE = /\b(?:(?:next|this|coming) (?:week|month|year)|couple|few)\b/i;
+
 /** Only a real date or a counted period settles a deadline. "Next month" and "quickly" do not. */
-export function parseDeadline(text: string, now: Date): { start: number; end: number; reading: string; past: boolean } | null {
-  const hit = chrono.en.GB.parse(text, now, { forwardDate: true })
-    .find((r) => r.start.isCertain("day") || r.start.isCertain("weekday"));
-  const period = DURATION.exec(text);
-  if (hit && !(period && period.index < hit.index)) {
-    const date = hit.start.date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
-    const past = hit.start.date().getTime() < new Date(now).setHours(0, 0, 0, 0);
-    return { start: hit.index, end: hit.index + hit.text.length, reading: period ? `${hit.text}, about ${date}` : date, past };
+export function parseDeadline(text: string, now: Date): { start: number; end: number; reading: string; past: boolean; dated: boolean; /** Another date that does not agree with this one. */ other: string | null } | null {
+  const hits = (MONTH_FIRST.test(text) ? chrono.en : chrono.en.GB).parse(text, now, { forwardDate: true })
+    .filter((r) => (r.start.isCertain("day") || r.start.isCertain("weekday")) && (!LOOSE.test(r.text) || /\b(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?\b/i.test(r.text)));
+  const needed = hits.filter((r) => !isEarliest(text.slice(0, r.index)));
+  const hit = needed[0] ?? hits[0];
+  const period = DURATION.exec(text) ?? A_PERIOD.exec(text);
+  // "2 weeks after payment" counts from a day nobody knows yet, so no calendar date is worked out.
+  if (period && /^\s*(?:after|from|of|once)\b(?!\s+(?:now|today)\b)(?=\s+\S)/i.test(text.slice(period.index + period[0].length))) {
+    return { start: period.index, end: period.index + period[0].length, reading: `${period[0]}, counted from another event`, past: false, dated: false, other: null };
   }
-  return period ? { start: period.index, end: period.index + period[0].length, reading: period[0], past: false } : null;
+  const clash = hit && needed.find((r) => Math.abs((r.end ?? r.start).date().getTime() - (hit.end ?? hit.start).date().getTime()) > 3 * 86_400_000);
+  if (hit && !(period && period.index < hit.index)) {
+    const show = (d: Date) => d.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+    const date = hit.end && show(hit.end.date()) !== show(hit.start.date()) ? `${show(hit.start.date())} to ${show(hit.end.date())}` : show(hit.start.date());
+    const past = (hit.end ?? hit.start).date().getTime() < new Date(now).setHours(0, 0, 0, 0);
+    return { start: hit.index, end: hit.index + hit.text.length, reading: period ? `${hit.text}, about ${date}` : date, past, dated: true, other: clash?.text ?? null };
+  }
+  return period ? { start: period.index, end: period.index + period[0].length, reading: period[0], past: false, dated: false, other: null } : null;
 }
 
 const TYPE_WORDS: [Template, RegExp][] = [
   ["store", /\b(?:online (?:store|shop)|e-?commerce|shopify|woocommerce|sell(?:ing)?\s+(?:[a-z-]+\s+){0,2}online)\b/gi],
-  ["website", /\b(?:web\s?-?sites?|web\s?-?pages?|landing pages?|wordpress)\b/gi],
-  ["logo", /\b(?:logos?|branding|(?:visiting|business|menu) cards?|posters?|banners?|flyers?|brochures?|graphic design)\b/gi],
+  ["software", /\b(?:digiti[sz]e|digitali[sz]e|erp|crm|softwares?|web ?app(?:s|lications?)?|desktop app(?:s|lications?)?|(?:billing|inventory|stock|booking|management|pos|payroll|attendance|hr|accounting|order|clinic|school|hospital|hotel|restaurant) (?:management )?(?:systems?|apps?|solutions?|portals?|programs?)|dashboards?)\b/gi],
+  ["automation", /\b(?:chat ?bots?|(?:whatsapp|telegram|ai|voice) (?:bots?|agents?|assistants?)|automat(?:e|es|ed|ing|ion)|(?:web )?scrap(?:er|ing)|data entry|(?:excel|google) ?sheets?|spreadsheets?|data (?:analysis|cleaning))\b/gi],
+  ["uiux", /\b(?:ui ?(?:\/|and|&)? ?ux|(?:ui|ux) design|figma|wireframes?|(?:app|website|web|screen) (?:designs?|mock-?ups?)(?= (?:only|in|file)))\b/gi],
+  ["app", /\b(?:(?:mobile|android|ios|iphone) )?(?:apps?|mobile applications?)\b/gi],
+  ["writing", /\b(?:(?:content|copy|article|blog|script|technical|resume|ghost)[- ]?writ(?:ing|ers?)|(?:website|web) (?:content|copy)|articles?|blog posts?|product descriptions?|proofread(?:ing)?|translat(?:e|ion|ing))\b/gi],
+  ["marketing", /\b(?:seo(?! friendly|-friendly)|(?:google|facebook|fb|instagram|insta|meta|youtube|paid|online) ads?|ad campaigns?|digital marketing|google rank(?:ing)?|rank (?:on|in) google|lead generation)\b/gi],
+  ["photo", /\b(?:photo ?shoots?|photograph(?:y|ers?)|product photos? (?:shoot|taken))\b/gi],
+  ["website", /\b(?:web\s?-?sites?|web\s?-?pages?|landing pages?|wordpress|(?:online )?portfolios?)\b/gi],
+  ["logo", /\b(?:logos?|branding|(?:visiting|business|menu) cards?|posters?|banners?|flyers?|brochures?|graphic design|(?:packaging|label|sticker|t-?\s?shirt|invitation|card|menu|book cover) designs?|ppts?|powerpoints?|presentations?|pitch decks?|invitation cards?)\b/gi],
   ["video", /\b(?:videos?|reels?|youtube)\b/gi],
   ["social", /\b(?:social media|instagram|insta|facebook|linkedin)\b/gi],
 ];
+
+/** Often mentioned in passing, as in "I will send an Excel sheet", so these count only when nothing clearer is there. */
+const PASSING = /^(?:excel|google ?sheet|spreadsheet|presentation|ppt|powerpoint|(?:online )?portfolio|invitation cards?$)/i;
 
 /** The first thing asked for decides the type. Refused items do not count, and "for my online shop" or "shop ke liye" counts last. */
 export function detectTemplate(text: string): Template {
   const hits = TYPE_WORDS.flatMap(([type, words]) => [...text.matchAll(words)]
     .filter((m) => !isExcluded(text, m.index, m.index + m[0].length))
-    .map((m) => ({ type, at: m.index, last: /\bfor (?:my|our|the|an?)\s+(?:[\p{L}-]+\s+)?$/iu.test(text.slice(0, m.index)) || /^\s+(?:[\p{L}-]+\s+)?ke liye\b/iu.test(text.slice(m.index + m[0].length)) })))
-    .sort((a, b) => Number(a.last) - Number(b.last) || a.at - b.at);
+    .map((m) => ({ type, at: m.index, last: PASSING.test(m[0]) ? 2 : Number(/\bfor (?:my|our|the|an?)\s+(?:[\p{L}-]+\s+)?$/iu.test(text.slice(0, m.index)) || /^\s+(?:[\p{L}-]+\s+)?ke liye\b/iu.test(text.slice(m.index + m[0].length))) })))
+    .sort((a, b) => a.last - b.last || a.at - b.at);
   const first = hits[0]?.type ?? "general";
   return first === "website" && hits.some((h) => h.type === "store") ? "store" : first;
 }

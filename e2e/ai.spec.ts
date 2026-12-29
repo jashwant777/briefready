@@ -18,15 +18,17 @@ test("paste, AI reading, reply, approve, edit and copy", async ({ page }) => {
   await expect(page.getByText("You wrote “nice” and “modern”.")).toBeVisible();
   await page.getByRole("button", { name: "Copy 4 key questions" }).click();
   await expect(page.getByText("Copied.")).toBeVisible();
-  expect((await page.evaluate(() => navigator.clipboard.readText())).split("\n")).toHaveLength(5);
+  expect((await page.evaluate(() => navigator.clipboard.readText())).split("\n").filter((l) => /^\d\./.test(l))).toHaveLength(4);
 
   const ask = (kind: string) => page.locator("ol.questions > li").filter({ has: page.locator("b", { hasText: kind }) }).first();
   await ask("Definition of done").getByLabel("Client’s answer").fill("what do you mean?");
   await ask("Definition of done").getByRole("button", { name: "Review answer" }).click();
   await expect(page.getByText("This does not answer the question.")).toBeVisible();
   await page.getByRole("button", { name: "Reject" }).click();
-  await ask("Budget").getByLabel("Client’s answer").fill("₹20,000");
+  await expect(ask("Definition of done").getByLabel("Client’s answer")).toBeFocused();
+  await ask("Budget").getByLabel("Client’s answer").fill("₹20,000 and I need it by 20 January 2030");
   await ask("Budget").getByRole("button", { name: "Review answer" }).click();
+  await expect(page.getByText("This reply also seems to answer: deadline.")).toBeVisible();
   await expect(page.getByText("30%", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Approve" }).click();
   await expect(page.getByText("50%", { exact: true })).toBeVisible();

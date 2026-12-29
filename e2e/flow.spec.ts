@@ -5,7 +5,7 @@ test("bakery: 35%, reject changes nothing, then 90%", async ({ page }) => {
   await page.getByRole("button", { name: "Try the bakery example" }).click();
   await expect(page.getByText("35%", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: /Deadline “quickly”/ }).click();
-  await expect(page.locator("blockquote mark")).toHaveText("quickly");
+  await expect(page.locator("blockquote mark.on")).toHaveText("quickly");
   await page.screenshot({ path: "test-results/points.png", fullPage: true });
 
   await page.getByRole("button", { name: /^Questions/ }).click();
@@ -60,9 +60,9 @@ test("quick answers need approval, can be undone, and are not shown as the clien
   await page.goto("/");
   await page.getByRole("button", { name: "Try the bakery example" }).click();
   await page.getByRole("button", { name: /^Questions/ }).click();
-  await page.getByRole("button", { name: "Client provides it" }).click();
+  await page.getByRole("button", { name: "The client provides the text, photos and logo", exact: true }).click();
   await expect(page.getByText("35%", { exact: true })).toBeVisible();
-  await expect(page.locator(".diff ins")).toHaveText("The client provides the text, photos and logo (added by us)");
+  await expect(page.locator(".diff ins")).toHaveText("The client provides the text, photos and logo (chosen from options we suggested)");
   await page.getByRole("button", { name: "Approve" }).click();
   await expect(page.getByText("50%", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Undo last change" }).click();

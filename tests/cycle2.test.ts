@@ -82,6 +82,12 @@ describe("project types", () => {
     ["Need a website for my cafe", "website"], ["Need an online store for sarees", "store"], ["e-commerce website chahiye", "store"], ["Website to sell online", "store"], ["website for selling sarees online", "store"], ["YouTube channel ke liye logo", "logo"],
     ["For my online store I need a logo", "logo"], ["Visiting card design", "logo"], ["Edit reels for my gym", "video"], ["Handle my Instagram, post reels", "social"],
     ["I don't need a logo, just a website", "website"], ["Need help with accounts", "general"],
+    ["Can you develop a software solution for my business?", "software"], ["We need an ERP for our factory", "software"], ["inventory app for my shop", "software"], ["restaurant billing system", "software"],
+    ["Android app for my gym", "app"], ["app like Uber for tutors", "app"], ["whatsapp bot for my clinic", "automation"], ["UI/UX design for our app", "uiux"], ["product photography for my store", "photo"],
+    ["need 5 blog posts", "writing"], ["website content for my school", "writing"], ["run facebook ads for us", "marketing"], ["SEO for my website", "marketing"],
+    ["I want to digitise my shop", "software"], ["Excel sheet for salary", "automation"], ["make me a ppt for investors", "logo"], ["packaging design for my spice brand", "logo"], ["need a portfolio", "website"],
+    ["I will send an excel sheet with products for my online store", "store"], ["I saw your portfolio and need a logo", "logo"], ["Your presentation was good. Need a video.", "video"], ["integrate payment in my website", "website"],
+    ["seo friendly website", "website"], ["website with booking system", "website"], ["message me on whatsapp", "general"], ["instagram posts for my cafe", "social"],
   ])("%s: %s", (m, t) => expect(detectTemplate(m)).toBe(t));
   it("adds at most two questions and never changes the score", () => {
     for (const t of TEMPLATE_KEYS) {

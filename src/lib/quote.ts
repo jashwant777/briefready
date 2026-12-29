@@ -3,6 +3,9 @@ import type { Evidence } from "./types";
 /** Starting value from the plan. To be tuned on the 24 tuning requests, not the held-back ones. */
 export const NEAR_MATCH_CUTOFF = 0.85;
 
+/** Longer quotes must match word for word. Comparing them loosely is slow and proves little. */
+const NEAR_MATCH_WORDS = 20;
+
 const WORD = /[\p{L}\p{N}\p{M}₹$€£]/u;
 
 interface Normalised { text: string; start: number[]; end: number[] }
@@ -41,13 +44,15 @@ function findWhole(haystack: string, needle: string): number {
   return -1;
 }
 
-function distance(a: string, b: string): number {
+/** Edit distance, or `max + 1` as soon as it must be larger. Stopping early keeps long messages fast. */
+function distance(a: string, b: string, max: number): number {
   let row = Array.from({ length: b.length + 1 }, (_, j) => j);
   for (let i = 1; i <= a.length; i++) {
     const next = [i];
     for (let j = 1; j <= b.length; j++) {
       next[j] = Math.min(row[j]! + 1, next[j - 1]! + 1, row[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
     }
+    if (Math.min(...next) > max) return max + 1;
     row = next;
   }
   return row[b.length]!;
@@ -79,6 +84,8 @@ export function locate(source: string, quote: string, from: Evidence["source"] =
   // Near match: compare the quote with every run of words of about the same length.
   const words = [...ns.text.matchAll(/\S+/g)].map((m) => ({ s: m.index, e: m.index + m[0].length }));
   const n = nq.text.split(" ").length;
+  if (n > NEAR_MATCH_WORDS) return null;
+  const wanted = critical(nq.text);
   let best: { s: number; e: number; score: number } | null = null;
   for (let size = Math.max(1, n - 1); size <= n + 1; size++) {
     for (let w = 0; w + size <= words.length; w++) {
@@ -86,8 +93,10 @@ export function locate(source: string, quote: string, from: Evidence["source"] =
       const longest = Math.max(e - s, nq.text.length);
       if (Math.abs(e - s - nq.text.length) / longest > 1 - NEAR_MATCH_CUTOFF) continue;
       const candidate = ns.text.slice(s, e);
-      if (critical(candidate) !== critical(nq.text)) continue;
-      const score = 1 - distance(candidate, nq.text) / longest;
+      const allowed = Math.floor((1 - (best?.score ?? NEAR_MATCH_CUTOFF)) * longest + 1e-9);
+      const changes = distance(candidate, nq.text, allowed);
+      if (changes > allowed || critical(candidate) !== wanted) continue;
+      const score = 1 - changes / longest;
       if (score >= NEAR_MATCH_CUTOFF && (!best || score > best.score)) best = { s, e, score };
     }
   }
