@@ -71,14 +71,14 @@ client message
 
 - A matching quote does not prove the reading is right. A person still has to check it.
 - The vague-word list is short. It has a few Hinglish words and will miss other spellings.
-- Error rates have not been measured yet. The AI has only been tried on a few practice messages written by AI, which do not count as results. Suggested answers were tried on six of them, before the latest changes to that prompt.
+- Error rates have not been measured yet. The AI has only been tried on a few practice messages written by AI, which do not count as results. Suggested answers were tried on six of them.
 - Amounts written in words, such as "twenty thousand", are left Unclear.
 - A quote longer than 20 words must match the message word for word, apart from case, spacing and punctuation.
 - "No", "not" and "without" are read by word rules, which can misread long sentences.
 - Project type is guessed from words in the message. The user can change it, but the message is not read again.
 - The extra questions for each project type come from published client questionnaires and our judgement. They have not been checked with freelancers. The Round 1 plan had one specialised type; there are now twelve.
 - Suggested answers can steer a client, so there are three at most and the client can always use their own words.
-- Suggested times are rough AI estimates. We have not checked them against finished projects. Published times for similar work differ widely.
+- Suggested times are rough AI estimates, and they change between runs. In two runs on the same made-up shop message, the largest system went from "5 to 6 months" to "10 to 12 weeks". We have not checked them against finished projects. Published times for similar work differ widely.
 - Options are made again when the deliverable or project type changes, which uses another AI call.
 - Undo history is lost when the page is reloaded.
 - A whole reply can be split only if the client kept the question numbers. A reply in free text is pasted against one question; if it also mentions a date or an amount, the app points that out but does not record it.

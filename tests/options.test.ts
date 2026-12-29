@@ -37,6 +37,15 @@ it("drops anything the client refused, repeats, and a fourth option", () => {
 it.each<[string, Kind, string]>([
   ["unclear voices", "adspend", "We pay Google directly; your fee is separate"], ["unclear voices", "definitionOfDone", "You approve the final cut after two review rounds"],
 ])("drops %s seen in a real AI reply (%s)", (_, kind, text) => expect(check(kind, [text])).toEqual([]));
+it.each<[Kind, string]>([
+  ["definitionOfDone", "The clinic appears in the local map listing for five searches"], ["definitionOfDone", "Ads account shows bookings from at least ten new patients"], ["definitionOfDone", "Clinic ranks in local search"],
+  ["style", "Two examples sent: warm colour grade, calm camera moves"], ["style", "Share two dhaba logos with warm colors"], ["usage", "All above plus editable source files for later changes"],
+])("drops a weak option seen in a real AI reply (%s: %s)", (kind, text) => expect(check(kind, [text])).toEqual([]));
+it("keeps finish checks the freelancer controls", () => {
+  const good = ["The freelancer shows a report where clinic calls are counted", "Reminders appear on two test Android phones at the set time", "A customer can place a test order on a phone"];
+  expect(check("definitionOfDone", good)).toEqual(good);
+  expect(check("definitionOfDone", ["Client approves the colour on a shared link"])).toEqual(["The client approves the colour on a shared link"]);
+});
 it("takes a leading yes off an option", () => expect(check("feature", ["Yes: local SEO first, then ads"])).toEqual(["Local SEO first, then ads"]));
 it("does not show a reason that explains nothing", () => {
   const reasons = (kind: Kind, asked = "") => checkChoices(kind, ["Billing system", "Stock system"].map((text) => ({ text, quote: "losing money" })), MESSAGE, [], now, asked).map((c) => c.because);
@@ -127,7 +136,7 @@ it("asks once more when the AI returns nothing, then says it failed", async () =
 });
 it("refuses bad requests without calling the AI, and reports a failure plainly", async () => {
   expect((await post(body, "b", "https://evil.example")).status).toBe(403);
-  for (const bad of [{}, { ...body, open: [] }, { ...body, open: [{ id: "budget", kind: "budget", words: "" }] }, { ...body, message: "x".repeat(8001) }]) expect((await post(bad, "b")).status).toBe(400);
+  for (const bad of [{}, { ...body, open: [] }, { ...body, open: [{ id: "budget", kind: "budget", words: "" }] }, { ...body, open: [{ id: "c", kind: "constraint", words: "" }] }, { ...body, message: "x".repeat(8001) }]) expect((await post(bad, "b")).status).toBe(400);
   expect(fetchMock).not.toHaveBeenCalled();
   fetchMock.mockResolvedValue(new Response("no", { status: 401 }));
   expect((await post(body, "b")).status).toBe(503);

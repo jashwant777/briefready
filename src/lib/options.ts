@@ -5,8 +5,8 @@ import { TEMPLATES } from "./templates";
 import type { Choice, Kind, Point, Template } from "./types";
 
 export const MAX_CHOICES = 3;
-/** The answer is much the same for every project, or, for a budget, must not come from the AI. */
-const NOT_FOR_AI: Kind[] = ["budget", "contentOwner", "hosting", "exclusion"];
+/** The answer is much the same for every project, or must not come from the AI: a budget, or a limit that only the client knows. */
+const NOT_FOR_AI: Kind[] = ["budget", "contentOwner", "hosting", "exclusion", "constraint"];
 export const askAI = (kind: Kind) => !NOT_FOR_AI.includes(kind);
 
 const DELIVERABLES: Partial<Record<Template, string[]>> = {
@@ -80,6 +80,13 @@ const keyWords = (s: string) => (s.toLowerCase().replaceAll("’", "'").match(/[
 /** Only these are explained by the client's words. "Ten staff, because customers complain" would be a false reason. */
 const EXPLAINED: Kind[] = ["deliverable", "modules"];
 
+/** Nobody can guarantee these, so they must not become the test of whether the work is finished. */
+const OUTSIDE_CONTROL = /\b(?:rank(?:s|ed|ing)?|(?:first|top) page|(?:appears?|shows?(?: up)?|listed|visible|found) (?:in|on|at) (?:the )?(?:top|google|local|maps?|search)|search results?|(?:new|more|extra) (?:customers?|patients?|clients?|sales|orders|bookings?|leads?|visitors?|followers?|enquiries))\b/i;
+/** Makes sense only beside the other options, but a picked option stands alone in the brief. */
+const LEANS_ON_OTHERS = /\b(?:(?:all|everything)(?: of the)? above|same as|as above|option [abc]|the (?:first|second|previous) option)\b/i;
+/** "Two examples sent" says the client did something they did not do. */
+const ABOUT_EXAMPLES = /\b(?:examples?|share|send|sent)\b/i;
+
 interface Raw { text: string; quote: string }
 /** Code decides which AI options may be shown. An option must settle the question under the same rules as any other answer. */
 export function checkChoices(kind: Kind, raw: Raw[], message: string, refused: string[], now: Date, asked = ""): Choice[] {
@@ -87,10 +94,11 @@ export function checkChoices(kind: Kind, raw: Raw[], message: string, refused: s
   const blank = { id: kind, kind, status: "missing", reading: "", evidence: null, added: null, why: "", approvable: false } satisfies Point;
   const out: Choice[] = [];
   for (const { text: given, quote } of raw) {
-    const text = given.replace(/\s+/g, " ").trim().replace(/\.$/, "").replace(/^yes\s*[:,]\s*(.)/i, (_, c: string) => c.toUpperCase());
+    const text = given.replace(/\s+/g, " ").trim().replace(/\.$/, "").replace(/^yes\s*[:,]\s*(.)/i, (_, c: string) => c.toUpperCase()).replace(/^(client|freelancer)\b/i, (w) => `The ${w.toLowerCase()}`);
     if (text.length < 2 || text.length > 140 || out.some((o) => o.text.toLowerCase() === text.toLowerCase())) continue;
     if (kind === "deadline" && !periodOf(text)) continue;
     if (/\b(?:i|we|you|my|our|your|us)\b/i.test(text)) continue; // it would not be clear who "you" is in the brief
+    if (LEANS_ON_OTHERS.test(text) || (kind === "definitionOfDone" && OUTSIDE_CONTROL.test(text)) || ((kind === "style" || kind === "vague") && ABOUT_EXAMPLES.test(text))) continue;
     if (parseMoney(text)) continue; // the AI does not know anyone's prices
     if (isNonAnswer(text, kind) || mentionsUnknown(text) || keyWords(text).some((w) => blocked.has(w))) continue;
     if (addByHand(blank, text, now).status !== "confirmed") continue;
