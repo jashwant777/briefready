@@ -20,4 +20,11 @@ npm run eval tuning                runs the test, uses AI credit
 npm run eval held-back             run this once, at the end
 ```
 
-Each run compares BriefReady with a plain prompt on the same model and saves `results-<set>.md`, including every mistake.
+Each run compares BriefReady with a plain prompt on the same model and saves `results-<set>-<model>.md`, including every mistake. Calls are spaced out to stay under the free plan's limit, so 20 requests take about 2 minutes.
+
+To compare models, run the same set again with another name:
+
+```
+npm run eval practice -- --model gemma-4-31b-it
+npm run eval practice -- --model glm-5.3-flash --reasoning low
+```

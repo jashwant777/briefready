@@ -1,9 +1,6 @@
-import Anthropic from "@anthropic-ai/sdk";
-import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
+import { askForJson } from "./ai";
 import type { Proposal } from "./types";
-
-export const DEFAULT_MODEL = "claude-haiku-5-5";
 
 const Reply = z.object({
   points: z.array(z.object({
@@ -36,22 +33,10 @@ For each point return:
 
 Include things the client says they do not want, using the kind they would otherwise have. Never list what is missing, and never guess. If nothing fits, return an empty list. Messages may be in English, Hinglish or another language; quotes always stay in the original words.`;
 
-export class ExtractionError extends Error {}
-
 export async function extract(message: string): Promise<{ proposals: Proposal[]; usage: { input: number; output: number } }> {
-  // One retry, as planned. The timeout is short so a person is never left waiting for long.
-  const client = new Anthropic({ maxRetries: 1, timeout: 20_000 });
-  const response = await client.messages.parse({
-    model: process.env.BRIEFREADY_MODEL || DEFAULT_MODEL,
-    max_tokens: 8000,
-    system: SYSTEM,
-    messages: [{ role: "user", content: `<client_message>\n${message}\n</client_message>` }],
-    output_config: { effort: "low", format: zodOutputFormat(Reply) },
-  });
-  // A declined, cut-off or badly shaped reply is treated like an outage.
-  if (response.stop_reason !== "end_turn" || !response.parsed_output) throw new ExtractionError(`No usable output: ${response.stop_reason}`);
-  return {
-    proposals: response.parsed_output.points,
-    usage: { input: response.usage.input_tokens, output: response.usage.output_tokens },
-  };
+  const { data, usage } = await askForJson(Reply, [
+    { role: "system", content: SYSTEM },
+    { role: "user", content: `<client_message>\n${message}\n</client_message>` },
+  ]);
+  return { proposals: data.points, usage };
 }

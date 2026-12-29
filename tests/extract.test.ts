@@ -1,41 +1,73 @@
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
-import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { extract } from "@/lib/extract";
 
-// A stand-in for the Anthropic API. It checks what we send and how we read replies, not the AI's quality.
-let server: Server;
-let sent: Record<string, any> = {};
-let reply = { stop_reason: "end_turn", text: "" };
-beforeAll(async () => {
-  server = createServer((req, res) => {
-    let raw = "";
-    req.on("data", (c) => (raw += c)).on("end", () => {
-      sent = JSON.parse(raw);
-      res.setHeader("content-type", "application/json");
-      res.end(JSON.stringify({ id: "m", type: "message", role: "assistant", model: sent.model, stop_sequence: null, stop_reason: reply.stop_reason,
-        content: reply.text ? [{ type: "thinking", thinking: "", signature: "s" }, { type: "text", text: reply.text }] : [], usage: { input_tokens: 5, output_tokens: 7 } }));
-    });
-  });
-  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
-  vi.stubEnv("ANTHROPIC_BASE_URL", `http://127.0.0.1:${(server.address() as AddressInfo).port}`);
-  vi.stubEnv("ANTHROPIC_API_KEY", "test");
+// A stand-in for the AI service. It checks what we send and how we read replies, not the AI's quality.
+const fetchMock = vi.fn<typeof fetch>();
+const point = { kind: "budget", proposedLabel: "unclear", quote: "cheap", reading: "Low price" };
+const good = JSON.stringify({ points: [point] });
+const reply = (content: string | null, finish_reason = "stop") =>
+  Response.json({ choices: [{ finish_reason, message: { role: "assistant", content } }], usage: { prompt_tokens: 5, completion_tokens: 7 } });
+const sent = (call = 0) => {
+  const [url, init] = fetchMock.mock.calls[call]!;
+  return { url, auth: new Headers(init!.headers).get("authorization"), body: JSON.parse(init!.body as string) };
+};
+beforeEach(() => {
+  fetchMock.mockReset();
+  vi.stubGlobal("fetch", fetchMock);
+  for (const name of ["BRIEFREADY_PROVIDER", "BRIEFREADY_MODEL", "BRIEFREADY_REASONING"]) vi.stubEnv(name, "");
+  vi.stubEnv("ADAPTION_API_KEY", "adaption-test");
+  vi.stubEnv("GROQ_API_KEY", "groq-test");
 });
-afterAll(() => { vi.unstubAllEnvs(); server.close(); });
+afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
-it("sends a request Haiku 5.5 accepts and reads past thinking blocks", async () => {
-  reply = { stop_reason: "end_turn", text: JSON.stringify({ points: [{ kind: "budget", proposedLabel: "unclear", quote: "cheap", reading: "Low price" }] }) };
-  const r = await extract("make it cheap");
-  expect(r).toEqual({ proposals: [{ kind: "budget", proposedLabel: "unclear", quote: "cheap", reading: "Low price" }], usage: { input: 5, output: 7 } });
-  expect(sent.model).toBe("claude-haiku-5-5");
-  expect(sent.temperature).toBeUndefined();
-  expect(sent.output_config.format.type).toBe("json_schema");
+it("asks Adaption for our exact JSON shape", async () => {
+  fetchMock.mockResolvedValueOnce(reply(good));
+  expect(await extract("make it cheap")).toEqual({ proposals: [point], usage: { input: 5, output: 7 } });
+  const { url, auth, body } = sent();
+  expect(url).toContain("adaptionlabs.ai");
+  expect(auth).toBe("Bearer adaption-test");
+  expect(body.model).toBe("deepseek-v4.1-flash-1017");
+  expect(body.messages[1].content).toContain("make it cheap");
+  const { strict, schema } = body.response_format.json_schema;
+  expect(strict).toBe(true);
+  expect(schema.additionalProperties).toBe(false);
+  expect(schema.properties.points.items.required).toEqual(["kind", "proposedLabel", "quote", "reading"]);
 });
-it.each(["refusal", "max_tokens"])("treats %s as unusable", async (stop_reason) => {
-  reply = { stop_reason, text: "" };
-  await expect(extract("hello")).rejects.toThrow();
+it("switches to Groq by setting alone, with Groq's own key", async () => {
+  vi.stubEnv("BRIEFREADY_PROVIDER", "groq");
+  fetchMock.mockResolvedValueOnce(reply(good));
+  await extract("hello");
+  expect(sent().url).toContain("api.groq.com");
+  expect(sent().auth).toBe("Bearer groq-test");
+  expect(sent().body.model).toBe("openai/gpt-oss-120b");
 });
-it("rejects a badly shaped reply", async () => {
-  reply = { stop_reason: "end_turn", text: '{"points":[{"kind":"wrong"}]}' };
+it("makes no call without a key", async () => {
+  vi.stubEnv("ADAPTION_API_KEY", "");
+  await expect(extract("hello")).rejects.toThrow("ADAPTION_API_KEY is not set");
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+it("retries once after a server error or a lost connection", async () => {
+  fetchMock.mockResolvedValueOnce(new Response("busy", { status: 503 })).mockResolvedValueOnce(reply(good));
+  expect((await extract("hello")).proposals).toHaveLength(1);
+  fetchMock.mockRejectedValue(new TypeError("fetch failed"));
+  await expect(extract("hello")).rejects.toThrow("fetch failed");
+  expect(fetchMock).toHaveBeenCalledTimes(4);
+});
+it.each([
+  ["a rejected key", () => new Response("bad key", { status: 401 })],
+  ["a long rate-limit wait", () => new Response("slow down", { status: 429, headers: { "retry-after": "60" } })],
+])("gives up at once on %s", async (_, response) => {
+  fetchMock.mockResolvedValue(response());
+  await expect(extract("hello")).rejects.toThrow("HTTP 4");
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+it.each([
+  ["cut off", () => reply(good, "length")],
+  ["declined", () => reply(null, "content_filter")],
+  ["not JSON", () => reply("Sure! Here it is")],
+  ["badly shaped", () => reply('{"points":[{"kind":"wrong"}]}')],
+  ["not a completion", () => Response.json({ ok: true })],
+])("treats a reply that is %s as unusable", async (_, response) => {
+  fetchMock.mockResolvedValueOnce(response());
   await expect(extract("hello")).rejects.toThrow();
 });

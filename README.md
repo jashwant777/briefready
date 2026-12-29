@@ -16,7 +16,7 @@ copy .env.example .env.local
 npm run dev
 ```
 
-Put an Anthropic API key in `.env.local`. Without one the app runs in rules-only mode and says so on screen.
+Put an Adaption API key in `.env.local`. Groq works too: set `BRIEFREADY_PROVIDER=groq` and add a Groq key. Without one the app runs in rules-only mode and says so on screen.
 
 | Command | What it does |
 | --- | --- |
@@ -29,6 +29,7 @@ Put an Anthropic API key in `.env.local`. Without one the app runs in rules-only
 
 | File | Job |
 | --- | --- |
+| `src/lib/ai.ts` | Sends one request to Adaption or Groq, retries once and checks the reply's shape |
 | `src/lib/extract.ts` | Asks the AI for proposals. The AI never sets a score or a final label |
 | `src/lib/quote.ts` | Finds each quote in the client's message. No match means the proposal is rejected |
 | `src/lib/rules.ts` | Finds tentative words, exclusions, vague words, dates and amounts |
@@ -41,14 +42,14 @@ Put an Anthropic API key in `.env.local`. Without one the app runs in rules-only
 
 - A matching quote does not prove the reading is right. A person still has to check it.
 - The vague-word list is short. It has a few Hinglish words and will miss other spellings.
-- Error rates have not been measured yet.
+- Error rates have not been measured yet. The AI has only been tried on three practice requests written by AI, which do not count as results.
 - Each reply is pasted against one question. Splitting one long reply across questions, sharing a link with the client and publishing a brief are not built.
 - The request limit is kept in memory for each server, so it slows casual abuse only.
 
 ## Disclosure
 
 - **AI tools:** Claude Code (Anthropic) wrote most of the first version of this code, its tests and this file, directed by the team. AI also helped research and draft the Round 1 plan.
-- **AI in the product:** Claude Haiku 5.5 through the Anthropic API. The model is a setting.
-- **Libraries:** Next.js, React, Zod, chrono-node, Anthropic TypeScript SDK, Vitest, Playwright, axe-core, tsx.
+- **AI in the product:** DeepSeek V4.1 Flash, hosted by Adaption. Groq is a backup setting. The Round 1 plan named Claude Haiku; we changed to a service with free credits.
+- **Libraries:** Next.js, React, Zod, chrono-node, Vitest, Playwright, axe-core, tsx.
 - **Templates or earlier code:** none.
 - **Saved example:** the bakery message, its replies and its saved reading were written for the demo. They are not from a real client.

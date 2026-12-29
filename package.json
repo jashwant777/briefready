@@ -12,7 +12,6 @@
     "eval": "tsx eval/run.mts"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.25.0",
     "chrono-node": "^2.10.3",
     "next": "^16.5.3",
     "react": "^19.3.1",

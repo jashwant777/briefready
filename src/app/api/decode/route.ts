@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { AIError } from "@/lib/ai";
 import { extract } from "@/lib/extract";
 import { buildPoints } from "@/lib/label";
 import { detectTemplate } from "@/lib/rules";
@@ -39,7 +40,7 @@ export async function POST(request: Request) {
     // Counts only. The client's text is never logged.
     console.info(JSON.stringify({ event: "decoded", ...result.usage, points: proposals.length }));
   } catch (error) {
-    console.error(JSON.stringify({ event: "ai_unavailable", reason: error instanceof Error ? error.name : "unknown" }));
+    console.error(JSON.stringify({ event: "ai_unavailable", reason: error instanceof AIError ? error.message : "unknown" }));
     proposals = rulesOnlyProposals(message);
     mode = "rules";
     notice = "AI extraction is unavailable, so only the word rules were used. They find dates, amounts and vague words but will miss other points. Please complete the brief by hand.";

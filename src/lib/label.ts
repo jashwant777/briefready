@@ -86,6 +86,16 @@ export function buildPoints(message: string, proposals: Proposal[], template: Te
     return missing(field);
   });
 
+  // A field holds one statement. Any other thing the client asked for is kept as its own point, never dropped.
+  for (const p of proposals) {
+    if (p.kind !== "deliverable" && p.kind !== "definitionOfDone" && p.kind !== "contentOwner") continue;
+    const evidence = locate(message, p.quote);
+    if (!evidence) continue;
+    const taken = [...fields.filter((f) => f.kind === p.kind), ...found.filter((f) => !isField(f.kind))];
+    if (taken.some((t) => t.evidence && t.evidence.start < evidence.end && evidence.start < t.evidence.end)) continue;
+    found.push(fromProposal(message, { ...p, kind: p.kind === "deliverable" ? "feature" : "constraint" }, evidence, now));
+  }
+
   const others = found.filter((f) => !isField(f.kind));
   const extras = template === "website" ? (["pages", "hosting"] as const).filter((k) => !others.some((o) => o.kind === k)).map(missing) : [];
   const flags = vague
