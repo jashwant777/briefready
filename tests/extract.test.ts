@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { whoReads } from "@/lib/ai";
 import { extract } from "@/lib/extract";
 
 // A stand-in for the AI service. It checks what we send and how we read replies, not the AI's quality.
@@ -16,13 +17,14 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
   for (const name of ["BRIEFREADY_PROVIDER", "BRIEFREADY_MODEL", "BRIEFREADY_REASONING"]) vi.stubEnv(name, "");
   vi.stubEnv("ADAPTION_API_KEY", "adaption-test");
-  vi.stubEnv("GROQ_API_KEY", "groq-test");
+  vi.stubEnv("GROQ_API_KEY", "");
+  vi.spyOn(console, "error").mockImplementation(() => {});
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
 it("asks Adaption for our exact JSON shape", async () => {
   fetchMock.mockResolvedValueOnce(reply(good));
-  expect(await extract("make it cheap")).toEqual({ proposals: [point], usage: { input: 5, output: 7 } });
+  expect(await extract("make it cheap")).toEqual({ proposals: [point], provider: "Adaption", usage: { input: 5, output: 7 } });
   const { url, auth, body } = sent();
   expect(url).toContain("adaptionlabs.ai");
   expect(auth).toBe("Bearer adaption-test");
@@ -35,6 +37,7 @@ it("asks Adaption for our exact JSON shape", async () => {
 });
 it("switches to Groq by setting alone, with Groq's own key", async () => {
   vi.stubEnv("BRIEFREADY_PROVIDER", "groq");
+  vi.stubEnv("GROQ_API_KEY", "groq-test");
   fetchMock.mockResolvedValueOnce(reply(good));
   await extract("hello");
   expect(sent().url).toContain("api.groq.com");
@@ -70,4 +73,28 @@ it.each([
 ])("treats a reply that is %s as unusable", async (_, response) => {
   fetchMock.mockResolvedValueOnce(response());
   await expect(extract("hello")).rejects.toThrow();
+});
+
+it("uses Groq when Adaption fails twice, and says so in the notice", async () => {
+  expect(whoReads()).toBe("Adaption");
+  vi.stubEnv("GROQ_API_KEY", "groq-test");
+  expect(whoReads()).toBe("Adaption, or by Groq if Adaption is unavailable,");
+  fetchMock.mockResolvedValueOnce(new Response("busy", { status: 503 })).mockResolvedValueOnce(new Response("busy", { status: 503 })).mockResolvedValueOnce(reply(good));
+  expect((await extract("hello")).provider).toBe("Groq");
+  expect(sent(2).auth).toBe("Bearer groq-test");
+  expect(sent(2).body.model).toBe("openai/gpt-oss-120b");
+});
+it("fails when both services fail, so the caller can use the word rules", async () => {
+  vi.stubEnv("GROQ_API_KEY", "groq-test");
+  fetchMock.mockImplementation(async () => new Response("busy", { status: 503 }));
+  await expect(extract("hello")).rejects.toThrow("HTTP 503");
+  expect(fetchMock).toHaveBeenCalledTimes(3);
+});
+it("asks only about details that matter for the project type", async () => {
+  fetchMock.mockImplementation(async () => reply(good));
+  await extract("hello", "video");
+  const kinds = sent().body.response_format.json_schema.schema.properties.points.items.properties.kind.enum;
+  expect(kinds).toContain("footage");
+  expect(kinds).not.toContain("hosting");
+  expect(sent().body.messages[0].content).toContain("footage: how much raw footage");
 });

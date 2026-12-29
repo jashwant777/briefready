@@ -5,11 +5,12 @@ import { extract } from "@/lib/extract";
 import { buildPoints } from "@/lib/label";
 import { detectTemplate } from "@/lib/rules";
 import { rulesOnlyProposals } from "@/lib/rulesOnly";
+import { TEMPLATE_KEYS } from "@/lib/templates";
 import type { Decoded, Proposal } from "@/lib/types";
 
 export const maxDuration = 60;
 const MAX_LENGTH = 8000;
-const Body = z.object({ message: z.string().trim().min(1).max(MAX_LENGTH), template: z.enum(["website", "general"]).optional() });
+const Body = z.object({ message: z.string().trim().min(1).max(MAX_LENGTH), template: z.enum(TEMPLATE_KEYS).optional() });
 
 // Kept in memory, so the limit is per server instance. Enough to slow casual abuse, not a determined attacker.
 const PER_MINUTE = 10;
@@ -35,10 +36,10 @@ export async function POST(request: Request) {
   let mode: Decoded["mode"] = "ai";
   let notice: string | null = null;
   try {
-    const result = await extract(message);
+    const result = await extract(message, template);
     proposals = result.proposals;
     // Counts only. The client's text is never logged.
-    console.info(JSON.stringify({ event: "decoded", ...result.usage, points: proposals.length }));
+    console.info(JSON.stringify({ event: "decoded", provider: result.provider, template, ...result.usage, points: proposals.length }));
   } catch (error) {
     console.error(JSON.stringify({ event: "ai_unavailable", reason: error instanceof AIError ? error.message : "unknown" }));
     proposals = rulesOnlyProposals(message);

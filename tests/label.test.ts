@@ -117,7 +117,7 @@ it("rules-only mode never confirms anything", () => {
 });
 it("detects templates", () => {
   expect(detectTemplate("need a web site")).toBe("website");
-  expect(detectTemplate("need a logo")).toBe("general");
+  expect(detectTemplate("need a logo")).toBe("logo");
 });
 it("writes questions that quote the client", () => {
   expect(questionsText(build(BAKERY_MESSAGE, BAKERY_PROPOSALS, "website").points)).toContain("You wrote “quickly”.");

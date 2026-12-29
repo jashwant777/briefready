@@ -8,6 +8,8 @@ export interface Labelled {
   /** What the client stated. "confirmed" is settled, "unclear" is vague or tentative. */
   points: { kind: Exclude<Kind, "vague">; status: "confirmed" | "unclear" | "flexible"; quote: string }[];
   vague: string[];
+  /** Optional client replies, by kind. The log then also shows the score as if each one was approved. */
+  replies?: Partial<Record<Kind, string>>;
 }
 /** One item as displayed by the system being tested. Positions are -1 when the quote is not in the message. */
 export interface Shown { kind: Kind; status: string; start: number; end: number; quote: string }

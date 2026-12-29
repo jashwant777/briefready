@@ -3,19 +3,17 @@
 import { useEffect, useRef, useState } from "react";
 import { briefText, checklist, decisionDebt, GATE_NAMES, lineFor, NAMES, questionsText, STATUS_NAMES, toAsk, type Question } from "@/lib/brief";
 import { BAKERY_MESSAGE, BAKERY_PROPOSALS, BAKERY_REPLIES } from "@/lib/example";
+import { readDraft, type Draft } from "@/lib/draft";
 import { addByHand, approve, buildPoints, mark, proposeAnswer } from "@/lib/label";
 import { blockers, earned, gate, isField, readiness, statusesOf, WEIGHTS, type Statuses } from "@/lib/score";
+import { switchTemplate, TEMPLATE_KEYS, TEMPLATES } from "@/lib/templates";
 import { FIELDS, type Decoded, type Point, type Template } from "@/lib/types";
 
-interface Draft extends Decoded { message: string; title: string; ticked: string[] }
 const KEY = "briefready-draft-v1";
 const MAX = 8000;
 
 function loadDraft(): { text: string; draft: Draft | null } | null {
-  try {
-    const saved = JSON.parse(localStorage.getItem(KEY) ?? "null");
-    return saved && typeof saved.text === "string" ? saved : null;
-  } catch { return null; }
+  try { return readDraft(localStorage.getItem(KEY)); } catch { return null; /* storage is blocked */ }
 }
 
 export default function Home({ provider }: { provider: string }) {
@@ -125,17 +123,11 @@ function Workspace({ draft, setDraft: save }: { draft: Draft; setDraft: (d: Draf
   const score = readiness(statuses);
   const label = gate(statuses);
   const open = blockers(statuses);
-  const asks = toAsk(points);
+  const asks = toAsk(points, draft.template);
 
-  const replace = (next: Point) => setDraft({ ...draft, points: points.map((p) => (p.id === next.id ? next : p)) });
+  const replace = (...next: Point[]) => setDraft({ ...draft, points: points.map((p) => next.find((n) => n.id === p.id) ?? p) });
   const remove = (id: string) => setDraft({ ...draft, points: points.filter((p) => p.id !== id) });
-  function changeTemplate(template: Template) {
-    const extras = ["pages", "hosting"];
-    const kept = points.filter((p) => !(extras.includes(p.kind) && p.status === "missing"));
-    const added = template === "website" ? extras.filter((k) => !kept.some((p) => p.kind === k))
-      .map((k): Point => ({ id: k, kind: k as Point["kind"], status: "missing", reading: "", evidence: null, added: null, why: "Not mentioned in the message.", approvable: false })) : [];
-    setDraft({ ...draft, template, points: [...kept, ...added] });
-  }
+  const changeTemplate = (template: Template) => setDraft({ ...draft, template, points: switchTemplate(points, template) });
   function addFeature() {
     const id = `feature-added-${crypto.randomUUID()}`;
     setDraft({ ...draft, points: [...points, { id, kind: "feature", status: "missing", reading: "", evidence: null, added: null, why: "Added by you. Describe it below.", approvable: false }] });
@@ -163,10 +155,10 @@ function Workspace({ draft, setDraft: save }: { draft: Draft; setDraft: (d: Draf
           <Original message={message} point={points.find((p) => p.id === selected)} />
           <label className="template">Project type{" "}
             <select value={draft.template} onChange={(e) => changeTemplate(e.target.value as Template)}>
-              <option value="website">Website</option><option value="general">General</option>
+              {TEMPLATE_KEYS.map((t) => <option key={t} value={t}>{TEMPLATES[t].name}</option>)}
             </select>
           </label>
-          {draft.template === "general" && <p className="small">The General template checks the five key decisions only. Gaps specific to this type of project may be missed.</p>}
+          {draft.template === "general" && <p className="small">Only the five key decisions are checked for this type. Gaps specific to this type of project may be missed.</p>}
         </section>
 
         <section className="work">
@@ -181,8 +173,8 @@ function Workspace({ draft, setDraft: save }: { draft: Draft; setDraft: (d: Draf
               <button onClick={addFeature}>Add a feature</button>
             </>
           )}
-          {tab === "questions" && <Questions points={points} replace={replace} />}
-          {tab === "brief" && <BriefView key={briefText(draft.title, points)} text={briefText(draft.title, points)} />}
+          {tab === "questions" && <Questions points={points} template={draft.template} replace={replace} />}
+          {tab === "brief" && <BriefView text={briefText(draft.title, points)} edited={draft.edited} setEdited={(edited) => setDraft({ ...draft, edited })} />}
           {tab === "checklist" && <Checklist points={points} ticked={draft.ticked} setTicked={(ticked) => setDraft({ ...draft, ticked })} />}
         </section>
       </div>
@@ -243,59 +235,64 @@ function PointRow({ point, open, toggle, replace, remove }: { point: Point; open
   );
 }
 
-function Questions({ points, replace }: { points: Point[]; replace: (p: Point) => void }) {
-  const debt = decisionDebt(points);
+function Questions({ points, template, replace }: { points: Point[]; template: Template; replace: (...p: Point[]) => void }) {
+  const debt = decisionDebt(points, template);
   const asks = debt.filter((q) => q.point.status !== "dontknow");
   const left = debt.filter((q) => q.point.status === "dontknow");
+  const key = asks.filter((q) => q.weight > 0).length;
+  const rest = asks.length - key;
   if (!debt.length) return <p>Nothing is left to ask.</p>;
   return (
     <>
       <p>Open decisions, most important first. Send the questions, then paste each answer here.</p>
-      {asks.length > 0 && <Copy text={questionsText(points)} name="Copy questions" />}
-      <ol className="questions">{asks.map((q) => <Ask key={q.point.id} q={q} replace={replace} />)}</ol>
-      {left.length > 0 && <><h3>Left open: the client does not know yet</h3><ul className="questions">{left.map((q) => <Ask key={q.point.id} q={q} replace={replace} />)}</ul></>}
+      {key > 0 && <Copy text={questionsText(points, "key", template)} name={`Copy ${key} key ${key === 1 ? "question" : "questions"}`} />}
+      {rest > 0 && <Copy text={questionsText(points, "rest", template)} name={`Copy ${rest} smaller ${rest === 1 ? "question" : "questions"}`} plain={key > 0} />}
+      <ol className="questions">{asks.map((q) => <Ask key={q.point.id} q={q} template={template} replace={replace} />)}</ol>
+      {left.length > 0 && <><h3>Left open: the client does not know yet</h3><ul className="questions">{left.map((q) => <Ask key={q.point.id} q={q} template={template} replace={replace} />)}</ul></>}
     </>
   );
 }
 
 /** Quick answers are recorded as added by you, because they are not the client's own words. */
-function quickAnswers(p: Point): [string, () => Point][] {
-  const typed = (text: string) => () => addByHand(p, text, new Date());
-  const unknown: [string, () => Point] = ["Client doesn’t know", () => mark(p, "dontknow")];
-  switch (p.kind) {
+function quickAnswers(kind: Point["kind"], template: Template): [string, (p: Point) => Point][] {
+  const typed = (text: string) => (p: Point) => addByHand(p, text, new Date());
+  const unknown: [string, (p: Point) => Point] = ["Client doesn’t know", (p) => mark(p, "dontknow")];
+  const content = TEMPLATES[template].content;
+  switch (kind) {
     case "deliverable": return [];
-    case "deadline": return [["Deadline is flexible", () => mark(p, "flexible")], unknown];
-    case "budget": return [["Open to quotes", () => mark(p, "flexible")], unknown];
-    case "contentOwner": return [["Client provides it", typed("The client provides the text, photos and logo")], ["Freelancer provides it", typed("The freelancer provides the text, photos and logo")], unknown];
+    case "deadline": return [["Deadline is flexible", (p) => mark(p, "flexible")], unknown];
+    case "budget": return [["Open to quotes", (p) => mark(p, "flexible")], unknown];
+    case "contentOwner": return [["Client provides it", typed(`The client provides the ${content}`)], ["Freelancer provides it", typed(`The freelancer provides the ${content}`)], unknown];
     case "hosting": return [["Client has both", typed("The client has a domain name and hosting")], ["Needs both", typed("A domain name and hosting are needed")], unknown];
     default: return [unknown];
   }
 }
 
-function Ask({ q, replace }: { q: Question; replace: (p: Point) => void }) {
+function Ask({ q, template, replace }: { q: Question; template: Template; replace: (...p: Point[]) => void }) {
   const [reply, setReply] = useState("");
-  const [next, setNext] = useState<Point | null>(null);
+  const [next, setNext] = useState<Point[] | null>(null);
+  const settles = [q.point, ...q.also];
   const id = `reply-${q.point.id}`;
   return (
     <li>
       <p className="ask"><b>{NAMES[q.point.kind]}</b>{q.weight > 0 && <span className="small"> worth {q.weight}%</span>}<br />{q.ask}</p>
       <p className="small">If you guess: {q.risk}</p>
       {!next ? (<>
-        <form className="row" onSubmit={(e) => { e.preventDefault(); setNext(proposeAnswer(q.point, reply, new Date())); }}>
+        <form className="row" onSubmit={(e) => { e.preventDefault(); setNext(settles.flatMap((p) => proposeAnswer(p, reply, new Date()) ?? [])); }}>
           <label htmlFor={id}>Client’s answer</label>
           <input id={id} value={reply} maxLength={1000} onChange={(e) => setReply(e.target.value)} />
           <button disabled={!reply.trim()}>Review answer</button>
         </form>
         <div className="row quick" role="group" aria-label={`Quick answers for ${NAMES[q.point.kind].toLowerCase()}`}>
-          {quickAnswers(q.point).filter(([, make]) => make().status !== q.point.status).map(([name, make]) => <button key={name} onClick={() => setNext(make())}>{name}</button>)}
+          {quickAnswers(q.point.kind, template).filter(([, make]) => make(q.point).status !== q.point.status).map(([name, make]) => <button key={name} onClick={() => setNext(settles.map(make))}>{name}</button>)}
         </div>
       </>) : (
         <div className="diff" role="group" aria-label="Review this answer">
-          <p><b>Before</b> <Badge point={q.point} /> <del>{lineFor(q.point)}</del></p>
-          <p><b>After</b> <Badge point={next} /> <ins>{lineFor(next)}</ins></p>
-          <p className="small">{next.why} The brief changes only if you approve.</p>
+          {settles.map((p) => <p key={p.id}><b>Before</b> <Badge point={p} /> <del>{lineFor(p)}</del></p>)}
+          <p><b>After</b> <Badge point={next[0]!} /> <ins>{lineFor(next[0]!)}</ins></p>
+          <p className="small">{next[0]!.why} The brief changes only if you approve.</p>
           <div className="row">
-            <button className="primary" autoFocus onClick={() => replace(next)}>Approve</button>
+            <button className="primary" autoFocus onClick={() => replace(...next)}>Approve</button>
             <button onClick={() => setNext(null)}>Reject</button>
           </div>
         </div>
@@ -304,12 +301,18 @@ function Ask({ q, replace }: { q: Question; replace: (p: Point) => void }) {
   );
 }
 
-function BriefView({ text }: { text: string }) {
-  const [value, setValue] = useState(text);
+function BriefView({ text, edited, setEdited }: { text: string; edited: Draft["edited"]; setEdited: (e: Draft["edited"]) => void }) {
+  // Edits belong to the text they were made on. If a point changes, the new text shows and the old edits can be brought back.
+  const current = edited?.base === text;
+  const value = current ? edited.text : text;
   return (
     <>
+      {edited && !current && (
+        <div className="notice row"><span>A point changed, so this text was rebuilt without your edits.</span>
+          <button onClick={() => setEdited({ base: text, text: edited.text })}>Bring back my wording</button></div>
+      )}
       <label htmlFor="brief">Edit the wording before you copy it. Changing a point rebuilds this text.</label>
-      <textarea id="brief" rows={20} value={value} onChange={(e) => setValue(e.target.value)} />
+      <textarea id="brief" rows={20} value={value} onChange={(e) => setEdited({ base: text, text: e.target.value })} />
       <Copy text={value} name="Copy brief" />
     </>
   );
@@ -329,11 +332,11 @@ function Checklist({ points, ticked, setTicked }: { points: Point[]; ticked: str
   );
 }
 
-function Copy({ text, name }: { text: string; name: string }) {
+function Copy({ text, name, plain = false }: { text: string; name: string; plain?: boolean }) {
   const [state, setState] = useState("");
   return (
     <div className="row">
-      <button className="primary" onClick={() => navigator.clipboard.writeText(text).then(() => setState("Copied."), () => setState("Copying was blocked. Select the text and copy it by hand."))}>{name}</button>
+      <button className={plain ? undefined : "primary"} onClick={() => navigator.clipboard.writeText(text).then(() => setState("Copied."), () => setState("Copying was blocked. Select the text and copy it by hand."))}>{name}</button>
       <span role="status">{state}</span>
     </div>
   );

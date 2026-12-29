@@ -1,7 +1,12 @@
+import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { defineConfig } from "@playwright/test";
+
+const fakeAI = `--import=${pathToFileURL(path.resolve("e2e/fake-ai.mjs")).href}`;
 export default defineConfig({
   testDir: "e2e", fullyParallel: true, workers: 3, timeout: 30_000,
-  use: { baseURL: "http://localhost:3111" },
-  // No key is passed, so these tests cover rules-only mode and never spend money.
-  webServer: { command: "npm run start -- -p 3111", url: "http://localhost:3111", reuseExistingServer: false, env: { ADAPTION_API_KEY: "", GROQ_API_KEY: "" } },
+  use: { baseURL: "http://localhost:3111", actionTimeout: 5_000 },
+  // Neither server gets a real key, so tests never spend money. Port 3111 has no AI. Port 3112 has a stand-in for it.
+  webServer: [{ command: "npm run start -- -p 3111", url: "http://localhost:3111", reuseExistingServer: false, env: { ADAPTION_API_KEY: "", GROQ_API_KEY: "" } },
+  { command: "npm run start -- -p 3112", url: "http://localhost:3112", reuseExistingServer: false, env: { ADAPTION_API_KEY: "fake", GROQ_API_KEY: "", NODE_OPTIONS: fakeAI } }],
 });

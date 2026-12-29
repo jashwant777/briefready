@@ -3,8 +3,11 @@ import path from "node:path";
 import { z } from "zod";
 import { aiSettings, askForJson } from "../src/lib/ai";
 import { extract } from "../src/lib/extract";
-import { buildPoints } from "../src/lib/label";
+import { buildPoints, proposeAnswer } from "../src/lib/label";
 import { detectTemplate } from "../src/lib/rules";
+import { rulesOnlyProposals } from "../src/lib/rulesOnly";
+import { gate, readiness, statusesOf } from "../src/lib/score";
+import type { Point, Proposal } from "../src/lib/types";
 import { add, problems, ROWS, scoreOne, shownFrom, zero, type Counts, type Labelled, type Shown } from "./score";
 
 const SETS = ["practice", "tuning", "held-back"];
@@ -25,6 +28,8 @@ const bad = requests.flatMap(problems);
 if (bad.length) stop(`Fix these labels first:\n${bad.join("\n")}`);
 if (process.argv.includes("--check")) { console.log(`${requests.length} requests, labels are well formed.`); process.exit(0); }
 const ai = aiSettings();
+// Error rates must describe one model, so the backup is switched off here.
+process.env[ai.backup.keyName] = "";
 if (!ai.apiKey) stop(`Add ${ai.keyName} to .env.local first. This run calls the AI twice for each request and uses credits.`);
 
 // Calls start at an even pace, so a run stays under the free plan's limit for each minute.
@@ -49,9 +54,24 @@ async function plain(message: string): Promise<Shown[]> {
     return { ...i, start, end: start < 0 ? -1 : start + i.quote.length };
   });
 }
+/** One line of the log for each request. It never holds the message itself. */
+const log = new Map<string, Record<string, unknown>>();
+function record(r: Labelled, path: "ai" | "word rules", proposals: Proposal[]): Point[] {
+  const now = new Date();
+  const template = detectTemplate(r.message);
+  const { points, rejected } = buildPoints(r.message, proposals, template, now);
+  const scored = (p: Point[]) => ({ score: readiness(statusesOf(p)), label: gate(statusesOf(p)) });
+  const replied = points.map((p) => { const text = r.replies?.[p.kind]; return text ? proposeAnswer(p, text, now) ?? p : p; });
+  log.set(r.id, { id: r.id, language: r.hinglish ? "Hinglish" : "English", projectType: template, path,
+    quotesProposed: proposals.length, quotesVerified: proposals.length - rejected, quotesRejected: rejected,
+    beforeReplies: scored(points), afterReplies: r.replies ? scored(replied) : null });
+  return points;
+}
 async function ours(r: Labelled): Promise<Shown[]> {
-  const { proposals } = await extract(r.message);
-  return shownFrom(buildPoints(r.message, proposals, detectTemplate(r.message), new Date()).points);
+  try { return shownFrom(record(r, "ai", (await extract(r.message, detectTemplate(r.message))).proposals)); } catch (e) {
+    record(r, "word rules", rulesOnlyProposals(r.message)); // what a person would have seen
+    throw e;
+  }
 }
 
 type Row = { id: string; hinglish: boolean; counts: Counts | null; mistakes: string[]; seconds: number };
@@ -88,4 +108,6 @@ const report = [
 ].join("\n");
 const output = path.join("eval", `results-${set}-${ai.model.replace(/[^\w.-]/g, "-")}.md`);
 writeFileSync(output, report + "\n");
-console.log(`\n${report}\n\nSaved to ${output}`);
+const requestLog = a.map((r) => ({ ...log.get(r.id), seconds: r.seconds, counts: r.counts, mistakes: r.mistakes }));
+writeFileSync(output.replace(/\.md$/, ".json"), JSON.stringify({ set, model: ai.model, provider: ai.name, run: new Date().toISOString(), requests: requestLog }, null, 2) + "\n");
+console.log(`\n${report}\n\nSaved to ${output}, with a log of each request in the .json file beside it.`);

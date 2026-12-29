@@ -1,0 +1,97 @@
+{
+  "set": "practice",
+  "model": "deepseek-v4.1-flash-1017",
+  "provider": "Adaption",
+  "run": "2026-12-29T13:22:28.136Z",
+  "requests": [
+    {
+      "id": "practice-1",
+      "language": "English",
+      "projectType": "website",
+      "path": "ai",
+      "quotesProposed": 5,
+      "quotesVerified": 5,
+      "quotesRejected": 0,
+      "beforeReplies": {
+        "score": 35,
+        "label": "blocked"
+      },
+      "afterReplies": null,
+      "seconds": 3.844,
+      "counts": {
+        "requests": 1,
+        "shown": 5,
+        "inventedQuotes": 0,
+        "confirmed": 2,
+        "wronglyConfirmed": 0,
+        "stated": 4,
+        "statedFound": 4,
+        "vague": 3,
+        "vagueFound": 3,
+        "flags": 3,
+        "flagsCorrect": 3
+      },
+      "mistakes": []
+    },
+    {
+      "id": "practice-2",
+      "language": "Hinglish",
+      "projectType": "website",
+      "path": "ai",
+      "quotesProposed": 5,
+      "quotesVerified": 5,
+      "quotesRejected": 0,
+      "beforeReplies": {
+        "score": 31.25,
+        "label": "blocked"
+      },
+      "afterReplies": null,
+      "seconds": 3.532,
+      "counts": {
+        "requests": 1,
+        "shown": 5,
+        "inventedQuotes": 0,
+        "confirmed": 3,
+        "wronglyConfirmed": 0,
+        "stated": 5,
+        "statedFound": 5,
+        "vague": 1,
+        "vagueFound": 1,
+        "flags": 2,
+        "flagsCorrect": 1
+      },
+      "mistakes": [
+        "Flagged without need: “gym ke liye website”"
+      ]
+    },
+    {
+      "id": "practice-3",
+      "language": "English",
+      "projectType": "logo",
+      "path": "ai",
+      "quotesProposed": 3,
+      "quotesVerified": 3,
+      "quotesRejected": 0,
+      "beforeReplies": {
+        "score": 45,
+        "label": "blocked"
+      },
+      "afterReplies": null,
+      "seconds": 1.398,
+      "counts": {
+        "requests": 1,
+        "shown": 3,
+        "inventedQuotes": 0,
+        "confirmed": 2,
+        "wronglyConfirmed": 0,
+        "stated": 3,
+        "statedFound": 3,
+        "vague": 0,
+        "vagueFound": 0,
+        "flags": 1,
+        "flagsCorrect": 1
+      },
+      "mistakes": []
+    }
+  ]
+}

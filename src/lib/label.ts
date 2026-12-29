@@ -1,6 +1,7 @@
 import { locate } from "./quote";
-import { findVague, formatMoney, isExcluded, isHedged, parseDeadline, parseMoney, saysFlexible, saysUnknown } from "./rules";
+import { afterWithout, findVague, formatMoney, isExcluded, isHedged, isNonAnswer, isQuestion, mentionsUnknown, parseDeadline, parseMoney, saysFlexible, saysUnknown, startsWithNo } from "./rules";
 import { isField } from "./score";
+import { EXTRAS, missing, TEMPLATES } from "./templates";
 import { FIELDS, type Evidence, type Kind, type Point, type Proposal, type Status, type Template } from "./types";
 
 type Verdict = Pick<Point, "status" | "reading" | "why" | "approvable">;
@@ -11,10 +12,13 @@ function judge(kind: Kind, source: string, start: number, end: number, reading: 
   const words = source.slice(start, end);
   const timing = kind === "deadline";
   const money = kind === "budget";
-  const value = timing ? parseDeadline(words, now)?.reading : money ? (() => { const m = parseMoney(words, true); return m && formatMoney(m); })() : null;
+  const date = timing ? parseDeadline(words, now) : null;
+  const value = timing ? date?.reading : money ? (() => { const m = parseMoney(words, true); return m && formatMoney(m); })() : null;
   const settled = value || reading;
 
   if (isHedged(source, start, end)) return verdict("unclear", settled, "The wording is tentative, such as “maybe” or “if”.");
+  if (isQuestion(source, kind, start, end)) return verdict("unclear", settled, "The client is asking, not deciding.");
+  if (date?.past) return verdict("unclear", date.reading, "This date has already passed.");
   if (value) return verdict("confirmed", value, timing ? "A date or period is stated." : "An amount is stated.");
   if ((timing || money) && saysFlexible(words, kind)) {
     return verdict("flexible", timing ? "Flexible deadline" : "Open to quotes", "Deliberately left flexible.");
@@ -28,20 +32,16 @@ function judge(kind: Kind, source: string, start: number, end: number, reading: 
 function fromProposal(message: string, p: Proposal, evidence: Evidence, now: Date): Point {
   const { start, end } = evidence;
   const base = { id: isField(p.kind) ? p.kind : `${p.kind}-${start}-${end}`, evidence, added: null };
-  if (isExcluded(message, start, end)) {
+  if (isExcluded(message, start, end, !EXTRAS.includes(p.kind) && !(p.kind === "constraint" && startsWithNo(evidence.text)))) {
     return isField(p.kind)
       ? { ...base, kind: p.kind, ...verdict("unclear", p.reading, "The client says this is not wanted. Please check.") }
-      : { ...base, id: `exclusion-${start}-${end}`, kind: "exclusion", ...verdict(evidence.match === "near" || isHedged(message, start, end) ? "unclear" : "confirmed", p.reading, "The client says this is not needed.") };
+      : { ...base, id: `exclusion-${start}-${end}`, kind: "exclusion", ...verdict(evidence.match === "near" || afterWithout(message, start, end) || isHedged(message, start, end) ? "unclear" : "confirmed", p.reading, "The client says this is not needed.") };
   }
   const v = judge(p.kind, message, start, end, p.reading, now);
   if (v.status !== "unclear" && evidence.match === "near") return { ...base, kind: p.kind, ...v, status: "unclear", why: "Please check: the wording is close, not exact.", approvable: true };
   if (v.status !== "unclear" && p.proposedLabel === "unclear") return { ...base, kind: p.kind, ...v, status: "unclear", why: "Not certain. Please check the client’s words.", approvable: true };
   return { ...base, kind: p.kind, ...v };
 }
-
-const missing = (kind: Kind): Point => ({
-  id: kind, kind, status: "missing", reading: "", evidence: null, added: null, why: "Not mentioned in the message.", approvable: false,
-});
 
 /** When one field has several statements: a settled one wins, but two different settled ones conflict. */
 function mergeField(candidates: Point[]): Point | null {
@@ -75,7 +75,8 @@ export function buildPoints(message: string, proposals: Proposal[], template: Te
       const hit = field === "deadline" ? parseDeadline(message, now) : money && { ...money, reading: formatMoney(money) };
       if (hit) {
         return { id: field, kind: field, evidence: evidenceAt(hit.start, hit.end), added: null,
-          ...verdict("unclear", hit.reading, "Found by the rules only. Please check.", !isHedged(message, hit.start, hit.end)) };
+          ...("past" in hit && hit.past ? verdict("unclear", hit.reading, "This date has already passed.")
+            : verdict("unclear", hit.reading, "Found by the rules only. Please check.", !isHedged(message, hit.start, hit.end))) };
       }
       const term = vague.find((t) => t.about === field);
       if (term) {
@@ -97,7 +98,7 @@ export function buildPoints(message: string, proposals: Proposal[], template: Te
   }
 
   const others = found.filter((f) => !isField(f.kind));
-  const extras = template === "website" ? (["pages", "hosting"] as const).filter((k) => !others.some((o) => o.kind === k)).map(missing) : [];
+  const extras = TEMPLATES[template].extras.filter((k) => !others.some((o) => o.kind === k)).map(missing);
   const flags = vague
     .filter((t) => {
       if (t.about !== "style") return false; // timing and price words belong to their own field
@@ -106,7 +107,7 @@ export function buildPoints(message: string, proposals: Proposal[], template: Te
     .map((t): Point => ({ id: `vague-${t.start}`, kind: "vague", evidence: evidenceAt(t.start, t.end), added: null,
       ...verdict("unclear", "", "This word can mean different things.") }));
 
-  const order: Kind[] = ["pages", "hosting", "feature", "constraint", "style", "vague", "exclusion"];
+  const order: Kind[] = [...EXTRAS, "feature", "constraint", "style", "vague", "exclusion"];
   const rest = [...others, ...extras, ...flags].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || (a.evidence?.start ?? 0) - (b.evidence?.start ?? 0));
   return { points: [...fields, ...rest], rejected };
 }
@@ -121,6 +122,8 @@ export function proposeAnswer(point: Point, reply: string, now: Date): Point | n
   if (saysUnknown(text) && !v.reading) {
     return { ...next, ...verdict("dontknow", "Client does not know yet", "The client says they do not know.") };
   }
+  if (isNonAnswer(text, point.kind)) return { ...next, ...verdict("unclear", v.reading, "This does not answer the question. Ask again.") };
+  if (v.status === "confirmed" && mentionsUnknown(text)) return { ...next, ...v, status: "unclear", why: "Part of this answer is “I don’t know”. Please check.", approvable: true };
   return { ...next, ...v, why: v.status === "confirmed" ? "Stated in the client’s reply." : v.why };
 }
 

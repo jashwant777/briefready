@@ -64,7 +64,8 @@ const critical = (s: string) =>
 export function locate(source: string, quote: string, from: Evidence["source"] = "message"): Evidence | null {
   const q = quote.trim();
   const nq = normalise(q);
-  if (!nq.text) return null;
+  // One letter proves nothing.
+  if (nq.text.length < 2) return null;
   const cut = (start: number, end: number, match: Evidence["match"]): Evidence =>
     ({ source: from, start, end, text: source.slice(start, end), match });
 

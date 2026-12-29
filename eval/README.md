@@ -22,6 +22,10 @@ npm run eval held-back             run this once, at the end
 
 Each run compares BriefReady with a plain prompt on the same model and saves `results-<set>-<model>.md`, including every mistake. Calls are spaced out to stay under the free plan's limit, so 20 requests take about 2 minutes.
 
+A `.json` file beside it logs each request: language, project type, whether the AI or the word rules answered, quotes proposed, verified and rejected, the score, time and mistakes. It does not store the message.
+
+To log the score after the client answers, add `replies` to a request, for example `"replies": { "deadline": "In 3 weeks", "budget": "20k" }`.
+
 To compare models, run the same set again with another name:
 
 ```
