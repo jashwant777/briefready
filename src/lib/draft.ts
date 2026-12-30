@@ -2,6 +2,9 @@ import { NAMES, STATUS_NAMES } from "./brief";
 import { TEMPLATES } from "./templates";
 import type { Choice, Decoded } from "./types";
 
+/** Where the browser keeps the draft. */
+export const DRAFT_KEY = "briefready-draft-v1";
+
 export interface Draft extends Decoded {
   message: string; title: string; ticked: string[];
   /** Wording changed by hand, with the generated text it was based on. */

@@ -9,6 +9,7 @@ body { margin: 0; background: var(--page); color: var(--ink); font: 16px/1.5 "Se
 h1, h2, h3, p { margin: 0; }
 h1 { font-size: 1.25rem; } h2 { font-size: 1rem; } h3 { font-size: 1rem; margin-top: 1rem; }
 .wrap { max-width: 1120px; margin: 0 auto; padding: 1rem 1rem 4rem; display: grid; gap: 1rem; }
+html[data-draft] main { visibility: hidden; }
 .top { display: flex; justify-content: space-between; align-items: center; min-height: 40px; }
 .small { color: var(--soft); font-size: .875rem; }
 .error { color: var(--bad); }

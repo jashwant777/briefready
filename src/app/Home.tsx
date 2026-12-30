@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { briefText, checklist, checklistText, decisionDebt, GATE_NAMES, lineFor, NAMES, nothingAsked, numbersFor, questionsText, STATUS_NAMES, toAsk, type Question } from "@/lib/brief";
 import { BAKERY_MESSAGE, BAKERY_OPTIONS, BAKERY_PROPOSALS, BAKERY_REPLIES } from "@/lib/example";
-import { readDraft, type Draft } from "@/lib/draft";
+import { DRAFT_KEY as KEY, readDraft, type Draft } from "@/lib/draft";
 import { addByHand, alsoAnswers, approve, buildPoints, changedBy, mark, proposeAnswer } from "@/lib/label";
 import { blockers, earned, gate, isField, readiness, statusesOf, WEIGHTS, type Statuses } from "@/lib/score";
 import { pieces } from "@/lib/highlight";
@@ -13,7 +13,6 @@ import { splitReply } from "@/lib/replies";
 import { FIELDS, type Choice, type Decoded, type Point, type Template } from "@/lib/types";
 
 const EXAMPLE = buildPoints(BAKERY_MESSAGE, BAKERY_PROPOSALS, "website", new Date(0)).points;
-const KEY = "briefready-draft-v1";
 const MAX = 8000;
 
 function loadDraft(): { text: string; draft: Draft | null } | null {
@@ -28,12 +27,18 @@ export default function Home({ provider }: { provider: string }) {
   const [slow, setSlow] = useState(false);
   const waiting = useRef<AbortController | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const box = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     const saved = loadDraft();
-    if (saved) { setText(saved.text); setDraft(saved.draft); }
+    // The page can be read before it is ready, so words may already be in the box.
+    const typed = box.current?.value;
+    if (saved?.text || saved?.draft) { setText(saved.text); setDraft(saved.draft); }
+    else if (typed) setText(typed);
     setLoaded(true);
   }, []);
+  // The script in page.tsx hides the start page while saved work loads. This shows the page again before anything is drawn.
+  useLayoutEffect(() => { if (loaded) delete document.documentElement.dataset.draft; }, [loaded]);
   useEffect(() => {
     if (!loaded) return;
     try { localStorage.setItem(KEY, JSON.stringify({ text, draft })); } catch { /* storage is full or blocked: the app still works */ }
@@ -67,7 +72,7 @@ export default function Home({ provider }: { provider: string }) {
       options: { basis: basisOf(points, "website"), failed: false, choices: BAKERY_OPTIONS } });
   }
 
-  if (!loaded) return <main className="wrap" aria-busy="true" />;
+  // The start page is always in the first HTML, so it can be read without JavaScript.
   return (
     <main className="wrap">
       <header className="top">
@@ -80,9 +85,10 @@ export default function Home({ provider }: { provider: string }) {
           <section className="paste">
             <h2>What did the client ask for?</h2>
             <p>Paste their message. You will see what is confirmed, what is unclear, and what to ask next.</p>
+            <noscript><p className="notice">Reading a message needs JavaScript. You can still read about BriefReady on this page.</p></noscript>
             <form onSubmit={(e) => { e.preventDefault(); void decode(text.trim()); }}>
               <label htmlFor="message">Client’s message</label>
-              <textarea id="message" rows={8} value={text} onChange={(e) => setText(e.target.value)} placeholder="Copy it from chat or email. English works best" aria-describedby="privacy message-limit" />
+              <textarea id="message" ref={box} rows={8} value={text} onChange={(e) => setText(e.target.value)} placeholder="Copy it from chat or email. English works best" aria-describedby="privacy message-limit" />
               <TooLong id="message-limit" text={text} max={MAX} />
               <p id="privacy" className="small">The message is sent to an AI model hosted by {provider}, to be read and to suggest answers. Remove phone numbers, addresses and other private details first. Your draft is kept only in this browser.</p>
               <div className="row">
@@ -98,8 +104,8 @@ export default function Home({ provider }: { provider: string }) {
                 <Legend />
                 <p className="small">This is an example we wrote. No budget amount, date or content owner is stated, so BriefReady gives you the questions to ask.</p>
               </div>
-              <button onClick={() => example(false)} disabled={busy}>Try the bakery example</button>
-              <button onClick={() => example(true)} disabled={busy}>See it answered</button>
+              <button onClick={() => example(false)} disabled={busy || !loaded}>Try the bakery example</button>
+              <button onClick={() => example(true)} disabled={busy || !loaded}>See it answered</button>
             </div>
             <div className="ideas">
               <h3>How it keeps you safe</h3>
