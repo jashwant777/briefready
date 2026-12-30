@@ -127,7 +127,7 @@ function basisOf(points: Point[], template: Template): string {
 }
 const wordsIn = (p: Point) => (p.added ?? p.evidence?.text ?? "").slice(0, 300);
 
-/** Asks for options once the questions are open. The questions work without them, so nothing waits for this. */
+/** Asks for options in the background. The questions work without them, so nothing waits for this. */
 function useOptions(draft: Draft, update: (change: (d: Draft) => Draft) => void, active: boolean) {
   const { points, template, message, mode, options } = draft;
   const basis = basisOf(points, template);
@@ -179,7 +179,9 @@ function Workspace({ draft, setDraft: save, update }: { draft: Draft; setDraft: 
   }
   const [selected, setSelected] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("points");
-  const finding = useOptions(draft, update, tab === "questions");
+  // The first set is fetched while the points are being read, so it is usually ready when the questions open.
+  // Later sets wait for the Questions view, so editing points does not spend AI credit each time.
+  const finding = useOptions(draft, update, tab === "questions" || !draft.options);
   const heading = useRef<HTMLHeadingElement>(null);
   // A new screen, or a jump to another view, starts at its heading, so keyboard and screen-reader users are not sent back to the top.
   useEffect(() => { heading.current?.focus({ preventScroll: true }); }, []);

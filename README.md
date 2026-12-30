@@ -33,7 +33,7 @@ Put an Adaption API key in `.env.local`. Groq works too: set `BRIEFREADY_PROVIDE
 | `src/lib/templates.ts` | 13 project types and the extra questions each one adds, two at most |
 | `src/lib/draft.ts` | Checks the draft saved in the browser before using it |
 | `src/lib/extract.ts` | Asks the AI for proposals. The AI never sets a score or a final label |
-| `src/lib/suggest.ts` | Asks the AI for answers the client could pick, once the Questions view is open |
+| `src/lib/suggest.ts` | Asks the AI for answers the client could pick, in the background once the message has been read |
 | `src/lib/options.ts` | Checks each suggested answer, holds the fixed ones, and works out budget options |
 | `src/lib/replies.ts` | Splits a whole numbered reply, such as "1b, 2a", into one answer for each question |
 | `src/lib/quote.ts` | Finds each quote in the client's message. No match means the proposal is rejected |

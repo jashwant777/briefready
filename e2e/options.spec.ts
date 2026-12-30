@@ -57,6 +57,19 @@ test("without AI options the common ones appear, and it can try again", async ({
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByText("Finding options that fit this project…")).toBeVisible();
 });
+test("options are fetched once, before the questions open", async ({ page }) => {
+  let calls = 0;
+  page.on("request", (r) => { if (r.url().endsWith("/api/suggest")) calls++; });
+  await page.goto("/");
+  await page.getByLabel("Client’s message").fill(SHOP);
+  const ready = page.waitForResponse((r) => r.url().endsWith("/api/suggest"));
+  await page.getByRole("button", { name: "Check this message" }).click();
+  await ready;
+  await expect(page.locator("ol.questions")).toHaveCount(0);
+  await page.getByRole("button", { name: /^Questions/ }).click();
+  await expect(ask(page, "Deliverable").locator(".choices li").first()).toContainText("Best fit");
+  expect(calls).toBe(1);
+});
 test("options fit a phone", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 740 });
   await open(page, SHOP);
