@@ -57,8 +57,8 @@ test("saved work opens without the start page showing first", async ({ page }) =
   release();
   await expect(page.getByText("35%", { exact: true })).toBeVisible();
   await expect(page.locator("html[data-draft]")).toHaveCount(0);
-  page.on("dialog", (d) => void d.accept());
   await page.getByRole("button", { name: "Start over" }).click();
+  await page.getByRole("button", { name: "Yes, clear it" }).click();
   await expect(page.getByRole("heading", { name: START })).toBeVisible();
   await page.reload();
   await expect(page.getByRole("heading", { name: START })).toBeVisible();

@@ -68,3 +68,37 @@ test("quick answers need approval, can be undone, and are not shown as the clien
   await page.getByRole("button", { name: "Undo last change" }).click();
   await expect(page.getByText("35%", { exact: true })).toBeVisible();
 });
+
+test("starting over asks on the page, and clears only after a yes", async ({ page }) => {
+  const popups: string[] = [];
+  page.on("dialog", (d) => { popups.push(d.type()); void d.dismiss(); });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Try the bakery example" }).click();
+  const start = page.getByRole("button", { name: "Start over" });
+  const score = page.getByText("35%", { exact: true });
+  await start.focus();
+  // Pressing Enter twice must not lose the work.
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("button", { name: "Keep it" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(start).toBeFocused();
+  await expect(score).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("group", { name: "Clear this brief from this browser?" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(start).toBeFocused();
+  await expect(score).toBeVisible();
+
+  await start.click();
+  await page.getByRole("button", { name: "Yes, clear it" }).click();
+  const box = page.getByLabel("Client’s message");
+  await expect(box).toHaveValue("");
+  await page.reload();
+  await expect(box).toHaveValue("");
+  // A second message works straight away.
+  await box.fill("Need a logo for my cafe. Budget is 5k.");
+  await page.getByRole("button", { name: "Check this message" }).click();
+  await expect(start).toBeVisible();
+  await expect(page.locator("blockquote")).toContainText("Need a logo for my cafe.");
+  expect(popups).toEqual([]);
+});

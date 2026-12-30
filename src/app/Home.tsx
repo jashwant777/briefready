@@ -77,7 +77,7 @@ export default function Home({ provider }: { provider: string }) {
     <main className="wrap">
       <header className="top">
         <h1>BriefReady</h1>
-        {draft && <button onClick={() => { if (confirm("Start over? This clears the current brief from this browser.")) { setDraft(null); setText(""); } }}>Start over</button>}
+        {draft && <StartOver clear={() => { setDraft(null); setText(""); }} />}
       </header>
       {draft
         ? <Workspace draft={draft} setDraft={setDraft} update={(change) => setDraft((d) => d && change(d))} />
@@ -119,6 +119,21 @@ export default function Home({ provider }: { provider: string }) {
           </section>
         )}
     </main>
+  );
+}
+
+/** Asks on the page itself. Some browsers, and most automated ones, close a pop-up without showing it. */
+function StartOver({ clear }: { clear: () => void }) {
+  const [asking, setAsking] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const keep = () => { setAsking(false); requestAnimationFrame(() => button.current?.focus()); };
+  if (!asking) return <button ref={button} onClick={() => setAsking(true)}>Start over</button>;
+  return (
+    <div className="row" role="group" aria-labelledby="start-over" onKeyDown={(e) => { if (e.key === "Escape") keep(); }}>
+      <span id="start-over">Clear this brief from this browser?</span>
+      <button onClick={clear}>Yes, clear it</button>
+      <button autoFocus onClick={keep}>Keep it</button>
+    </div>
   );
 }
 

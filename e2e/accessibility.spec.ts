@@ -17,6 +17,11 @@ for (const width of [1280, 375]) {
     await page.getByText("How this score is made").click();
     await page.getByRole("button", { name: /Budget “cheap”/ }).click();
     await check("points");
+    await page.getByRole("button", { name: "Start over" }).click();
+    await check("start over");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await page.screenshot({ path: `test-results/start-over-${width}.png` });
+    await page.getByRole("button", { name: "Keep it" }).click();
     await page.getByRole("button", { name: /^Questions/ }).click();
     await page.getByRole("button", { name: "Open to quotes" }).click();
     await check("questions");
