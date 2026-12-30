@@ -72,6 +72,6 @@ export async function extract(message: string, template: Template = "website"): 
   const { data, usage, provider } = await askForJson(replyFor(TEMPLATES[template].extras), [
     { role: "system", content: systemFor(template) },
     { role: "user", content: `<client_message>\n${message}\n</client_message>` },
-  ]);
+  ], 0);
   return { proposals: data.points, usage, provider };
 }

@@ -33,6 +33,8 @@ export function findVague(text: string): VagueHit[] {
 
 /** The part of the sentence that can change what the quoted words mean. */
 function context(text: string, start: number, end: number) {
+  // A quote that includes its full stop must not take its meaning from the next sentence.
+  while (end > start + 1 && /[.!?;,\s]/.test(text[end - 1]!)) end--;
   const stop = /[.!?;\n,]|\bbut\b/gi;
   let from = 0;
   let previous = 0;
@@ -116,6 +118,31 @@ export const startsWithNo = (words: string) => REFUSED_START.test(words);
 /** "I don't know, but all pages must open" still says something, so it is not counted as unknown. */
 export const mentionsUnknown = (text: string) => UNKNOWN.test(text);
 export const saysUnknown = (text: string) => UNKNOWN.test(text) && !/\b(?:know|idea|sure|clue)\b.*\bbut\b/i.test(text);
+
+/** "I don't know who will write the text": the quote alone, "who will write the text", would lose the first half. */
+export function underUnknown(text: string, start: number, end: number): "all" | "part" | null {
+  const c = context(text, start, end);
+  const before = c.before.split(/\b(?:so|because|since|hence|therefore|please|can you|could you)\b|\band (?=(?:i|we|my|our|the)\b)/i).at(-1)!;
+  const words = before + c.inside;
+  return saysUnknown(words) ? "all" : mentionsUnknown(words) ? "part" : null;
+}
+
+const COLOUR = "(?:black|white|red|blue|green|yellow|orange|pink|purple|brown|grey|gray|gold(?:en)?|silver|cream|beige|maroon|navy|teal|pastel|dark|light|bright)";
+/** Something a builder could act on: a named example, a colour, a layout or a number with its unit. */
+const EXAMPLE = new RegExp([
+  "\\b(?:https?://|www\\.)\\S+|\\b[a-z0-9-]+\\.(?:com|in|org|net|co|io)\\b",
+  "(?<!\\b(?:i|we|would|really|also|you|they|people|customers)\\s|['’]d\\s)\\b(?:like|similar to|same as|such as|inspired by)\\s+(?:the\\s+)?(?!(?:an?|the|in|on|my|our|your|his|her|their|such|possible|what|how|when|was|is|did|it|this|that|these|those|them|something|anything|you|we|i|to|others?|any|every\\w*|all|best|good|big|top|website|site|before|usual)\\b)[\\p{L}\\p{N}][\\p{L}\\p{N}'’&.-]+",
+  `\\b${COLOUR}(?:\\s+(?:and|&)\\s+${COLOUR})?\\s+(?:colou?rs?|background|theme|scheme|text|tones?|shades?)\\b|\\b${COLOUR}\\s+and\\s+${COLOUR}\\b`,
+  "\\b(?:large|big|small|full[- ](?:screen|width)|few|no|only)\\s+(?:photos?|pictures?|images?|text|animations?|pop-?ups?|buttons?|menus?|fonts?)\\b|\\bwhite ?space\\b|\\b(?:sans[- ])?serif\\b",
+  "\\b\\d+(?:\\.\\d+)?\\s*(?:sec(?:ond)?s?|minutes?|hours?|days?|weeks?|clicks?|pages?|columns?|colou?rs?|fonts?|dpi|%)(?!\\p{L})",
+].join("|"), "iu");
+/** "Premium means like the Theobroma website" explains the vague word. "Something premium and modern" only repeats it. */
+export function explainsVague(words: string): boolean {
+  if (/\b(?:(?:i|we)(?:['’]?ll| will)|will|let me|later)\b.*\b(?:send|share|show|find)\b/i.test(words)) return false;
+  const m = EXAMPLE.exec(words);
+  // "Like modern sites" names no example.
+  return m !== null && !/^(?:like|similar|same|such|inspired)/i.test(m[0]) || (m !== null && findVague(m[0]).length === 0);
+}
 
 /** True when nothing is left once the vague words are taken out, such as "cheap" or "something nice". */
 export const onlyVague = (words: string) =>
@@ -256,14 +283,19 @@ const TYPE_WORDS: [Template, RegExp][] = [
   ["writing", /\b(?:(?:content|copy|article|blog|script|technical|resume|ghost)[- ]?writ(?:ing|ers?)|(?:website|web) (?:content|copy)|articles?|blog posts?|product descriptions?|proofread(?:ing)?|translat(?:e|ion|ing))\b/gi],
   ["marketing", /\b(?:seo(?! friendly|-friendly)|(?:google|facebook|fb|instagram|insta|meta|youtube|paid|online) ads?|ad campaigns?|digital marketing|google rank(?:ing)?|rank (?:on|in) google|lead generation)\b/gi],
   ["photo", /\b(?:photo ?shoots?|photograph(?:y|ers?)|product photos? (?:shoot|taken))\b/gi],
-  ["website", /(?:வெப்சைட்|இணையதளம்|वेबसाइट)|\b(?:web\s?-?sites?|web\s?-?pages?|landing pages?|wordpress|(?:online )?portfolios?)\b/gi],
+  ["website", /(?:வெப்சைட்|இணையதளம்|वेबसाइट)|\b(?:web\s?-?sites?|web\s?-?pages?|landing pages?|wordpress|portfolio (?:web\s?)?(?:sites?|pages?)|(?:online )?portfolios?)\b/gi],
   ["logo", /(?:லோகோ|போஸ்டர்|लोगो(?!ं)|पोस्टर)|\b(?:logos?|branding|(?:visiting|business|menu) cards?|posters?|banners?|flyers?|brochures?|graphic design|(?:packaging|label|sticker|t-?\s?shirt|invitation|card|menu|book cover) designs?|ppts?|powerpoints?|presentations?|pitch decks?|invitation cards?)\b/gi],
   ["video", /(?:வீடியோ|वीडियो)|\b(?:videos?|reels?|youtube)\b/gi],
   ["social", /\b(?:social media|instagram|insta|facebook|linkedin)\b/gi],
 ];
 
+/** "Photography portfolio website" and "I am a photographer" say whose site it is, not that photos are the work. */
+const aboutTheClient = (type: Template, text: string, start: number, end: number) => (type === "photo" || type === "video" || type === "writing")
+  && (/^(?:['’]?s)?\s+(?:(?:editing|production|studio|business|company|agency)\s+)?(?:portfolio|web\s?-?\s?(?:site|page)|site|landing page|studio|business|company|agency)\b/i.test(text.slice(end))
+    || /\b(?:i am|i['’]?m|we are|we['’]?re)\s+(?:an?\s+)?(?:[\p{L}-]+\s+){0,2}$/iu.test(text.slice(0, start)));
+
 /** Often mentioned in passing, as in "I will send an Excel sheet", so these count only when nothing clearer is there. */
-const PASSING = /^(?:excel|google ?sheet|spreadsheet|presentation|ppt|powerpoint|(?:online )?portfolio|invitation cards?$)/i;
+const PASSING = /^(?:excel|google ?sheet|spreadsheet|presentation|ppt|powerpoint|(?:online )?portfolio(?! (?:web|site|page))|invitation cards?$)/i;
 
 /** A client who never says "software" may still describe it. One of these words alone proves nothing, so two are needed. */
 const SOFTWARE_HINTS = /\b(?:appointments?|bookings?|reminders?|front desk|invoices?|inventory|payroll|attendance|stock|branches)\b/gi;
@@ -272,7 +304,7 @@ const SOFTWARE_HINTS = /\b(?:appointments?|bookings?|reminders?|front desk|invoi
 export function detectTemplate(text: string): Template {
   const hits = TYPE_WORDS.flatMap(([type, words]) => [...text.matchAll(words)]
     .filter((m) => !isExcluded(text, m.index, m.index + m[0].length))
-    .map((m) => ({ type, at: m.index, last: PASSING.test(m[0]) ? 2 : Number(/\bfor (?:my|our|the|an?)\s+(?:[\p{L}-]+\s+)?$/iu.test(text.slice(0, m.index)) || /^\s+(?:[\p{L}-]+\s+)?ke liye\b/iu.test(text.slice(m.index + m[0].length))) })))
+    .map((m) => ({ type, at: m.index, last: aboutTheClient(type, text, m.index, m.index + m[0].length) ? 3 : PASSING.test(m[0]) ? 2 : Number(/\bfor (?:my|our|the|an?)\s+(?:[\p{L}-]+\s+)?$/iu.test(text.slice(0, m.index)) || /^\s+(?:[\p{L}-]+\s+)?ke liye\b/iu.test(text.slice(m.index + m[0].length))) })))
     .sort((a, b) => a.last - b.last || a.at - b.at);
   const hints = new Set((text.match(SOFTWARE_HINTS) ?? []).map((w) => w.toLowerCase().replace(/s$/, "")));
   const first = hits[0]?.type ?? (hints.size >= 2 ? "software" : "general");

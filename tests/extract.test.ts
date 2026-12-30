@@ -29,6 +29,7 @@ it("asks Adaption for our exact JSON shape", async () => {
   expect(url).toContain("adaptionlabs.ai");
   expect(auth).toBe("Bearer adaption-test");
   expect(body.model).toBe("deepseek-v4.1-flash-1017");
+  expect(body.temperature).toBe(0);
   expect(body.messages[1].content).toContain("make it cheap");
   const { strict, schema } = body.response_format.json_schema;
   expect(strict).toBe(true);

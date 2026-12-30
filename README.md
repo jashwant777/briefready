@@ -41,6 +41,7 @@ Put an Adaption API key in `.env.local`. Groq works too: set `BRIEFREADY_PROVIDE
 | `src/lib/quote.ts` | Finds each quote in the client's message. No match means the proposal is rejected |
 | `src/lib/rules.ts` | Finds tentative words, exclusions, vague words, dates and amounts |
 | `src/lib/support.ts` | Checks that a date or a content owner quote answers the question, not only that the words are real |
+| `src/lib/stated.ts` | Finds things said outright, such as "the deadline is flexible", "I don't know the budget" or "I need a website in 7 days" |
 | `src/lib/label.ts` | Decides each label, and handles replies and hand edits |
 | `src/lib/score.ts` | Brief Readiness score and gate |
 | `src/lib/brief.ts` | Questions, brief text and checklist |
@@ -62,11 +63,12 @@ client message
 | Decision | Why |
 | --- | --- |
 | The AI's quote is only a search key. The words on screen are cut from the client's message | An invented quote cannot be displayed |
-| Labels and the score come from fixed rules | The same labels always give the same score. The AI's reading of a message can still vary between runs |
+| Labels and the score come from fixed rules | The same labels always give the same score. The AI runs at temperature 0, but its reading of a message can still vary between runs |
 | A picked option is recorded as "chosen from options we suggested" | It is our wording, so it is never shown as the client's words |
 | The AI may suggest time but never a price. Budget options are the freelancer's day rate times the working days | The AI does not know anyone's prices |
 | One AI call to read, and one to suggest answers, with no tools and no chain of steps | It is cheaper, faster and easier to check |
-| A deadline or content owner is Confirmed only if the AI and the word rules agree | A real quote can still be about something else, such as the day of an event |
+| A deadline or content owner is Confirmed only if the AI and the word rules agree. One exception: if the AI found the deadline but was unsure, plain words such as "I need a website in 7 days" settle it | A real quote can still be about something else, such as the day of an event. If the AI says a date is for an event or part of the work, a person decides |
+| "Flexible" and "I don't know" in the first message are read by code | The AI sometimes left them out, so the client was asked again |
 | A reply that seems to change an agreed budget or deadline shows a warning | The brief should not stay out of date without anyone noticing |
 | Two budgets that disagree are both shown, and the client is asked which is right | Picking one would be a guess |
 | "3 weeks before" is worked out from the event date by code, and still needs a person to agree | The AI can get dates wrong, and so can we |
@@ -78,7 +80,7 @@ client message
 
 - A matching quote does not prove the reading is right. A person still has to check it.
 - The vague-word list is short. It has a few Hinglish words and will miss other spellings.
-- Error rates have not been measured yet. The AI has only been tried on about 30 practice messages written by AI, which do not count as results. Suggested answers were tried on six of them.
+- Error rates have not been measured yet. The AI has only been tried on about 65 practice messages written by AI, which do not count as results. Suggested answers were tried on six of them.
 - Event dates, dates for part of the work and content owners are checked by the AI and by short word lists. Unusual wording can still get past both, or cause a question that was not needed.
 - English works best. Dates with Tamil and Hindi month names are read, but most word rules are English with some Hinglish. Suggested answers are always in English.
 - A second budget is found by short word lists, so unusual wording can hide it.
@@ -96,6 +98,8 @@ client message
 - A whole reply can be split only if the client kept the question numbers. A reply in free text is pasted against one question; if it also mentions a date or an amount, the app points that out but does not record it.
 - Not built yet: agreed open items, a link for the client to answer on, and publishing a brief. The Round 1 plan puts the first two in Round 3.
 - The Round 1 plan ruled out price estimates. Budget options are only the freelancer's own rate multiplied by suggested days, and appear only if they enter a rate.
+- "Flexible" and "I don't know" are found by short English word lists in the first message. Unusual wording is still left to the AI or asked again.
+- An answer about a vague word counts only if it names an example, a colour, a layout or a number. Other clear answers may stay Unclear until a person rewords them.
 - A finish check that is an opinion, such as "when I am happy", is Unclear. The word list for this is short.
 - Two amounts or two dates in one answer are left Unclear, even when a person could add them up.
 - The request limit is kept in memory for each server, so it slows casual abuse only.

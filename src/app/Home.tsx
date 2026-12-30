@@ -393,7 +393,7 @@ function Questions({ draft, update, finding, replace }: { draft: Draft; update: 
     const idOf = (n: number) => Object.keys(all).find((id) => all[id] === n);
     const { answers, unmatched } = splitReply(whole, Math.max(...Object.values(all)));
     if (!answers.length) return setResult("No numbered answers were found, such as “1b” or “2. Next Friday”. Paste each answer under its question instead.");
-    const open = answers.filter((a) => asks.some((q) => q.point.id === idOf(a.number)));
+    const open = answers.filter((a) => debt.some((q) => q.point.id === idOf(a.number)));
     const closed = answers.filter((a) => !open.includes(a)).map((a) => a.number);
     setGiven({ batch: given.batch + 1, answers: Object.fromEntries(open.map((a) => [idOf(a.number)!, a.text])) });
     setResult([`${open.length} ${open.length === 1 ? "answer was" : "answers were"} found.`, open.length > 0 && "Check and approve each one below.",
@@ -423,20 +423,18 @@ function Questions({ draft, update, finding, replace }: { draft: Draft; update: 
       {options?.failed && !finding && <p className="notice row"><span>AI options are unavailable, so you see common ones.</span><button onClick={() => update((d) => ({ ...d, options: undefined }))}>Try again</button></p>}
       {key > 0 && <Copy text={questionsText(points, "key", template, texts, numbers)} onCopy={() => copied(true)} name={`Copy ${key} key ${key === 1 ? "question" : "questions"}`} />}
       {rest > 0 && <Copy text={questionsText(points, "rest", template, texts, numbers)} onCopy={() => copied(false)} name={`Copy ${rest} smaller ${rest === 1 ? "question" : "questions"}`} plain={key > 0} />}
-      {asks.length > 0 && (
-        <details className="whole">
-          <summary>Client Room: paste the client’s whole reply</summary>
-          <form onSubmit={(e) => { e.preventDefault(); sortReply(); }}>
-            <label htmlFor="whole">Reply with question numbers, such as “1b, 2a, 3. We will send photos”</label>
-            <textarea id="whole" rows={4} value={whole} onChange={(e) => setWhole(e.target.value)} aria-describedby="whole-limit" />
-            <TooLong id="whole-limit" text={whole} max={4000} />
-            <div className="row"><button disabled={!whole.trim() || isTooLong(whole, 4000)}>Sort into questions</button></div>
-          </form>
-          <p role="status" className="small">{result}</p>
-        </details>
-      )}
+      <details className="whole">
+        <summary>Client Room: paste the client’s whole reply</summary>
+        <form onSubmit={(e) => { e.preventDefault(); sortReply(); }}>
+          <label htmlFor="whole">Reply with question numbers, such as “1b, 2a, 3. We will send photos”</label>
+          <textarea id="whole" rows={4} value={whole} onChange={(e) => setWhole(e.target.value)} aria-describedby="whole-limit" />
+          <TooLong id="whole-limit" text={whole} max={4000} />
+          <div className="row"><button disabled={!whole.trim() || isTooLong(whole, 4000)}>Sort into questions</button></div>
+        </form>
+        <p role="status" className="small">{result}</p>
+      </details>
       <ol className="questions">{asks.map((q, i) => <Ask key={given.answers[q.point.id] ? `${q.point.id}#${given.batch}` : q.point.id} q={q} number={numbers[q.point.id]} draft={draft} update={update} shown={optionsFor(q.point)} given={given.answers[q.point.id]} replace={approveAt(i)} />)}</ol>
-      {left.length > 0 && <><h3>Left open: the client does not know yet</h3><ul className="questions">{left.map((q) => <Ask key={q.point.id} q={q} draft={draft} update={update} shown={optionsFor(q.point)} replace={replace} />)}</ul></>}
+      {left.length > 0 && <><h3>Left open: the client does not know yet</h3><ol className="questions">{left.map((q, i) => <Ask key={given.answers[q.point.id] ? `${q.point.id}#${given.batch}` : q.point.id} q={q} number={numbers[q.point.id]} draft={draft} update={update} shown={optionsFor(q.point)} given={given.answers[q.point.id]} replace={approveAt(asks.length + i)} />)}</ol></>}
     </div>
   );
 }

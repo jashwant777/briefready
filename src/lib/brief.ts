@@ -177,10 +177,13 @@ export const toClient = (text: string) => [["client", "you", "your"], ["freelanc
     .replace(new RegExp(`\\bthe ${who} (has|is|does|provides|approves|pays|posts|sends|writes|chooses|needs|supplies|okays|signs|confirms|receives|checks|reviews|uses|completes|tests|opens)\\b`, "gi"), (_, v: string) => `${they} ${VERBS[v] ?? (v === "supplies" ? "supply" : v.slice(0, -1))}`), text)
   .replace(/^./, (c) => c.toUpperCase());
 
-/** A question keeps the number it was first sent with, so a late "3b" still means the same question. */
+/**
+ * A question keeps the number it was first sent with, so a late "3b" still means the same question.
+ * "I don't know" questions come last and are numbered too: without a number, a later answer to one would join the answer before it.
+ */
 export function numbersFor(points: Point[], template: Template | undefined, sent: Record<string, number> = {}): Record<string, number> {
   let next = Math.max(0, ...Object.values(sent)) + 1;
-  return Object.fromEntries(toAsk(points, template).map((q) => [q.point.id, sent[q.point.id] ?? next++]));
+  return Object.fromEntries(decisionDebt(points, template).map((q) => [q.point.id, sent[q.point.id] ?? next++]));
 }
 
 /** Key questions change the score. A client is more likely to answer a short list, so they can be sent first. */

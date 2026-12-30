@@ -102,3 +102,22 @@ test("starting over asks on the page, and clears only after a yes", async ({ pag
   await expect(page.locator("blockquote")).toContainText("Need a logo for my cafe.");
   expect(popups).toEqual([]);
 });
+
+test("a later answer to an “I don’t know” question goes to that question", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "See it answered" }).click();
+  await page.getByRole("button", { name: /^Questions/ }).click();
+  const items = page.locator("ol.questions > li");
+  const done = items.filter({ has: page.locator("b", { hasText: "Definition of done" }) });
+  const last = await items.count();
+  await expect(done).toHaveJSProperty("value", last);
+  await page.getByText("Client Room: paste the client’s whole reply").click();
+  await page.getByLabel(/^Reply with question numbers/).fill(`1. Large photos and a dark colour scheme, like the Theobroma website\n${last}. When a customer can place an order on a phone`);
+  await page.getByRole("button", { name: "Sort into questions" }).click();
+  await expect(page.getByText("2 answers were found.")).toBeVisible();
+  await expect(items.first().locator(".diff ins")).not.toContainText("When a customer");
+  await expect(done.locator(".diff ins")).toContainText("When a customer can place an order on a phone");
+  await expect(page.getByText("90%", { exact: true })).toBeVisible();
+  await done.getByRole("button", { name: "Approve" }).click();
+  await expect(page.getByText("100%", { exact: true })).toBeVisible();
+});

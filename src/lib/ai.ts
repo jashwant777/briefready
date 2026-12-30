@@ -62,25 +62,25 @@ async function send(url: string, init: RequestInit, attempts: number): Promise<u
 type Messages = { role: "system" | "user" | "assistant"; content: string }[];
 interface Answer<T> { data: T; provider: string; usage: { input: number; output: number } }
 
-/** Asks the main provider, then the backup if the main one gave nothing usable. */
-export async function askForJson<T extends z.ZodType>(shape: T, messages: Messages): Promise<Answer<z.infer<T>>> {
+/** Asks the main provider, then the backup if the main one gave nothing usable. A temperature of 0 makes answers vary less, but not never. */
+export async function askForJson<T extends z.ZodType>(shape: T, messages: Messages, temperature?: number): Promise<Answer<z.infer<T>>> {
   const main = aiSettings();
-  try { return await askOne(main, shape, messages, 2); } catch (e) {
+  try { return await askOne(main, shape, messages, 2, temperature); } catch (e) {
     if (!main.backup.apiKey) throw e;
     console.error(JSON.stringify({ event: "using_backup", provider: main.backup.name, reason: e instanceof AIError ? e.message : "unknown" }));
-    return askOne(main.backup, shape, messages, 1);
+    return askOne(main.backup, shape, messages, 1, temperature);
   }
 }
 
 /** Asks for JSON in a fixed shape and checks it. */
-async function askOne<T extends z.ZodType>(ai: Service, shape: T, messages: Messages, attempts: number): Promise<Answer<z.infer<T>>> {
+async function askOne<T extends z.ZodType>(ai: Service, shape: T, messages: Messages, attempts: number, temperature?: number): Promise<Answer<z.infer<T>>> {
   if (!ai.apiKey) throw new AIError(`${ai.keyName} is not set`);
   const { $schema: _, ...schema } = z.toJSONSchema(shape);
   const ask = (all: Messages, tries: number) => send(ai.url, {
     method: "POST",
     headers: { "content-type": "application/json", authorization: `Bearer ${ai.apiKey}` },
     body: JSON.stringify({
-      model: ai.model, messages: all, max_completion_tokens: 4000, reasoning_effort: ai.reasoning,
+      model: ai.model, messages: all, max_completion_tokens: 4000, reasoning_effort: ai.reasoning, ...(temperature !== undefined && { temperature }),
       response_format: { type: "json_schema", json_schema: { name: "points", strict: true, schema } },
     }),
   }, tries);
