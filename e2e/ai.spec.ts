@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 
-test.use({ baseURL: "http://localhost:3112", permissions: ["clipboard-read", "clipboard-write"] });
+// Its own address, so these tests and the ones in other files do not share one limit of 10 messages a minute.
+test.use({ baseURL: "http://localhost:3112", permissions: ["clipboard-read", "clipboard-write"], extraHTTPHeaders: { "x-forwarded-for": "10.0.0.2" } });
 const CAFE = "Hi, need a nice website for my new cafe. It should look modern and have our menu on it, no blog. Can you do it this week?";
 
 test("paste, AI reading, reply, approve, edit and copy", async ({ page }) => {
@@ -84,4 +85,34 @@ test("a damaged saved draft keeps the message and does not break the page", asyn
   await page.evaluate(() => localStorage.setItem("briefready-draft-v1", JSON.stringify({ text: "Website for my shop", draft: { message: "x" } })));
   await page.reload();
   await expect(page.getByLabel("Client’s message")).toHaveValue("Website for my shop");
+});
+
+test("a reply that changes something agreed is pointed out, and changes nothing by itself", async ({ page }) => {
+  await page.goto("/");
+  await page.getByLabel("Client’s message").fill(CAFE);
+  await page.getByRole("button", { name: "Check this message" }).click();
+  await page.getByRole("button", { name: /^Questions/ }).click();
+  const ask = (kind: string) => page.locator("ol.questions > li").filter({ has: page.locator("b", { hasText: kind }) }).first();
+  await ask("Budget").getByLabel("Client’s answer").fill("30k");
+  await ask("Budget").getByRole("button", { name: "Review answer" }).click();
+  await page.getByRole("button", { name: "Approve" }).click();
+  await ask("Content owner").getByLabel("Client’s answer").fill("I will send the photos. Also my budget is now only 15k");
+  await ask("Content owner").getByRole("button", { name: "Review answer" }).click();
+  await expect(page.getByText("This may change something already agreed.")).toBeVisible();
+  await expect(page.getByText("but this reply says “Also my budget is now only 15k”")).toBeVisible();
+  await page.getByRole("button", { name: "Approve" }).click();
+  await page.getByRole("button", { name: "Brief", exact: true }).click();
+  await expect(page.locator("#brief")).toHaveValue(/Budget: “30k”/);
+});
+test("a long paste is never cut without saying so", async ({ page }) => {
+  await page.goto("/");
+  const box = page.getByLabel("Client’s message");
+  await box.focus();
+  await page.evaluate(() => navigator.clipboard.writeText("a word ".repeat(1300) + "budget is 30k"));
+  await page.keyboard.press("ControlOrMeta+V");
+  await expect(box).toHaveValue(/budget is 30k$/);
+  await expect(page.getByText("Nothing was cut.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Check this message" })).toBeDisabled();
+  await box.fill(CAFE);
+  await expect(page.getByRole("button", { name: "Check this message" })).toBeEnabled();
 });

@@ -1,4 +1,4 @@
-import { DURATION, isEarliest, parseMoney } from "./rules";
+import { DURATION, isEarliest, parseDeadline, parseMoney } from "./rules";
 import type { About } from "./types";
 
 // A quote proves the client wrote the words. These rules check that the words answer the question.
@@ -85,6 +85,29 @@ export function otherBudget(message: string, start: number, end: number): string
   }
   return null;
 }
+
+const SAYS_BUDGET = /\b(?:budget|spend|afford|max(?:imum)?|(?:can|could|will) only (?:pay|do|give)|(?:no|not) more than)\b/i;
+const SAYS_NEEDED = /\b(?:need(?:ed)?|want(?:ed)?|deadline|due|ready|live|launch(?:ed)?|finish(?:ed)?|deliver(?:ed|y)?|complet(?:e|ed)|done|required|chahiye)\b/i;
+/** Parts of a reply that can each say something different. "20k and 30k" and "10,000" stay whole. */
+const clausesOf = (reply: string) => reply.split(/[!?\n;]+|\.(?!\d)|,(?!\d)|\bbut\b|\band\b(?=\s+(?:i|we|my|our|the|it|need|want|budget|deadline)\b)/i).map((c) => c.trim()).filter(Boolean);
+
+/** The words in a reply that state a budget, with prices of other things left out. */
+export const budgetIn = (reply: string) => clausesOf(reply).flatMap((words) => {
+  const money = SAYS_BUDGET.test(words) && !OTHER_MONEY.test(words) ? parseMoney(words, true) : null;
+  return money ? [{ words, money }] : [];
+});
+/** "Need the photos by Friday" is about the photos, unless photos are the work. */
+const otherThing = (words: string, deliverable: string) => {
+  const thing = /\b(?:photo(?:s|graphers?)?|pictures?|pics?|images?|text|content|copy|captions?|logos?|files?|details|documents?|samples?|scripts?|access|log-?ins?|passwords?|payment|advance|invoice)\b/i.exec(words)?.[0];
+  return thing !== undefined && !deliverable.toLowerCase().includes(thing.toLowerCase().replace(/s$/, ""));
+};
+/** The words in a reply that say when all of the work is needed, not when photos arrive or an event happens. */
+export const neededIn = (reply: string, deliverable: string, now: Date) => clausesOf(reply).flatMap((words) => {
+  const date = SAYS_NEEDED.test(words) && !saysWhoSupplies(words) && !otherThing(words, deliverable) ? parseDeadline(words, now) : null;
+  // "Spend 2 weeks on it" is a length of time. "In 2 weeks" is a deadline.
+  if (!date || (DURATION.test(words) && !/\b(?:in|within)\s+(?:about\s+)?\S+\s*(?:-|–|to)?\s*\d*\s*(?:day|week|month)/i.test(words))) return [];
+  return (/\bdeadline\b/i.test(words) || dateRole(words, date.start, date.end) === "needed") && !coversPart(words, date.start, deliverable) ? [{ words, date }] : [];
+});
 
 const PERSON = /\b(?:i|we|you|he|she|they|us|me|my|our|your|client|freelancer|hum|main|mai|aap|tum|please|pls|kindly)\b|['’]ll\b/iu;
 const SUPPLY = /\b(?:sen[dt](?:ing)?|email(?:ing)?|mail(?:ing)?|shar(?:e|es|ing)|provid(?:e|es|ed|ing)|giv(?:e|es|ing)|bring(?:ing)?|writ(?:e|es|ing)|suppl(?:y|ies)|upload(?:ing)?|hand over|arrange|(?:take|click|shoot)(?= (?:the |all |some )?(?:photos?|pictures?|videos?))|from (?:your|our|my) (?:side|end)|(?:come|comes) from (?:us|me|you)|bhej\w*|denge|d(?:un|ung)[ai]|dung[ai]|dena|likh\w*)\b/iu;

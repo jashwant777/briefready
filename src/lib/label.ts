@@ -1,7 +1,7 @@
 import { locate } from "./quote";
 import { afterWithout, countsBack, findVague, formatMoney, hasSecondAmount, isCircular, isEarliest, isExcluded, isHedged, isNonAnswer, isOpinion, isQuestion, mentionsUnknown, onlyVague, parseDeadline, parseMoney, saysFlexible, saysUnknown, startsWithNo } from "./rules";
 import { isField } from "./score";
-import { otherBudget, saysWhoSupplies, sentenceAt, supportsDeadline } from "./support";
+import { budgetIn, neededIn, otherBudget, saysWhoSupplies, sentenceAt, supportsDeadline } from "./support";
 import { EXTRAS, missing, TEMPLATES } from "./templates";
 import { FIELDS, type Evidence, type Kind, type Point, type Proposal, type Status, type Template } from "./types";
 
@@ -206,4 +206,30 @@ export function alsoAnswers(point: Point, reply: string, points: Point[], now: D
   if (open("deadline") && parseDeadline(reply, now)) found.push("deadline");
   if (open("budget") && parseMoney(reply)) found.push("budget");
   return found;
+}
+
+/** Agreed points that a reply to another question seems to change. It only warns: nothing agreed changes without a person. */
+export function changedBy(point: Point, reply: string, points: Point[], now: Date): { point: Point; words: string }[] {
+  const agreed = (kind: Kind) => points.find((p) => p.kind === kind && p.kind !== point.kind && (p.status === "confirmed" || p.status === "flexible"));
+  const out: { point: Point; words: string }[] = [];
+  const budget = agreed("budget");
+  if (budget) {
+    const was = parseMoney(budget.reading, true);
+    const hit = budgetIn(reply).find(({ money }) => (was ? money.per === was.per && (money.low !== was.low || money.high !== was.high) : budget.status === "flexible"));
+    if (hit) out.push({ point: budget, words: hit.words });
+  }
+  const deadline = agreed("deadline");
+  if (deadline) {
+    // The saved reading holds the full date. "Friday" would mean another day if it were read again next week.
+    const was = parseDeadline(deadline.reading, now);
+    const made = points.find((p) => p.kind === "deliverable");
+    const hit = neededIn(reply, made?.added ?? made?.evidence?.text ?? "", now).find(({ date }) => {
+      if (!was) return deadline.status === "flexible";
+      // A date and a period such as "3 weeks" cannot be compared without knowing the first day.
+      if (was.date && date.date) return was.date.toDateString() !== date.date.toDateString();
+      return !was.date && !date.date && was.reading.toLowerCase() !== date.reading.toLowerCase();
+    });
+    if (hit) out.push({ point: deadline, words: hit.words });
+  }
+  return out;
 }

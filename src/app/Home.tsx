@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { briefText, checklist, checklistText, decisionDebt, GATE_NAMES, lineFor, NAMES, nothingAsked, numbersFor, questionsText, STATUS_NAMES, toAsk, type Question } from "@/lib/brief";
 import { BAKERY_MESSAGE, BAKERY_OPTIONS, BAKERY_PROPOSALS, BAKERY_REPLIES } from "@/lib/example";
 import { readDraft, type Draft } from "@/lib/draft";
-import { addByHand, alsoAnswers, approve, buildPoints, mark, proposeAnswer } from "@/lib/label";
+import { addByHand, alsoAnswers, approve, buildPoints, changedBy, mark, proposeAnswer } from "@/lib/label";
 import { blockers, earned, gate, isField, readiness, statusesOf, WEIGHTS, type Statuses } from "@/lib/score";
 import { pieces } from "@/lib/highlight";
 import { switchTemplate, TEMPLATE_KEYS, TEMPLATES } from "@/lib/templates";
@@ -82,10 +82,11 @@ export default function Home({ provider }: { provider: string }) {
             <p>Paste their message. You will see what is confirmed, what is unclear, and what to ask next.</p>
             <form onSubmit={(e) => { e.preventDefault(); void decode(text.trim()); }}>
               <label htmlFor="message">Client’s message</label>
-              <textarea id="message" rows={8} maxLength={MAX} value={text} onChange={(e) => setText(e.target.value)} placeholder="Copy it from chat or email. English works best" aria-describedby="privacy" />
+              <textarea id="message" rows={8} value={text} onChange={(e) => setText(e.target.value)} placeholder="Copy it from chat or email. English works best" aria-describedby="privacy message-limit" />
+              <TooLong id="message-limit" text={text} max={MAX} />
               <p id="privacy" className="small">The message is sent to an AI model hosted by {provider}, to be read and to suggest answers. Remove phone numbers, addresses and other private details first. Your draft is kept only in this browser.</p>
               <div className="row">
-                <button className="primary" disabled={busy || !text.trim()}>{busy ? "Reading the message…" : "Check this message"}</button>
+                <button className="primary" disabled={busy || !text.trim() || isTooLong(text, MAX)}>{busy ? "Reading the message…" : "Check this message"}</button>
                 {busy && <button type="button" onClick={() => waiting.current?.abort()}>Cancel</button>}
                 <span role="status" className="small">{busy ? (slow ? "Still reading. If the AI does not answer, the word rules take over." : "Reading usually takes a few seconds.") : ""}</span>
               </div>
@@ -406,8 +407,9 @@ function Questions({ draft, update, finding, replace }: { draft: Draft; update: 
           <summary>Client Room: paste the client’s whole reply</summary>
           <form onSubmit={(e) => { e.preventDefault(); sortReply(); }}>
             <label htmlFor="whole">Reply with question numbers, such as “1b, 2a, 3. We will send photos”</label>
-            <textarea id="whole" rows={4} maxLength={4000} value={whole} onChange={(e) => setWhole(e.target.value)} />
-            <div className="row"><button disabled={!whole.trim()}>Sort into questions</button></div>
+            <textarea id="whole" rows={4} value={whole} onChange={(e) => setWhole(e.target.value)} aria-describedby="whole-limit" />
+            <TooLong id="whole-limit" text={whole} max={4000} />
+            <div className="row"><button disabled={!whole.trim() || isTooLong(whole, 4000)}>Sort into questions</button></div>
           </form>
           <p role="status" className="small">{result}</p>
         </details>
@@ -442,6 +444,7 @@ function Ask({ q, number, draft, update, shown, given, replace }: { q: Question;
   const [reply, setReply] = useState(given ?? "");
   const [next, setNext] = useState<Point[] | null>(() => (given ? answer(given) : null));
   const others = next?.[0]?.evidence?.source === "reply" ? alsoAnswers(q.point, reply, points, new Date()) : [];
+  const changed = next?.[0]?.evidence?.source === "reply" ? changedBy(q.point, reply, points, new Date()) : [];
   const id = `reply-${q.point.id}`;
   return (
     <li value={number}>
@@ -450,9 +453,10 @@ function Ask({ q, number, draft, update, shown, given, replace }: { q: Question;
       {!next ? (<>
         <form className="row" onSubmit={(e) => { e.preventDefault(); setNext(answer(reply)); }}>
           <label htmlFor={id}>Client’s answer</label>
-          <input id={id} value={reply} maxLength={1000} onChange={(e) => setReply(e.target.value)} />
-          <button disabled={!reply.trim()}>Review answer</button>
+          <input id={id} value={reply} onChange={(e) => setReply(e.target.value)} aria-describedby={`${id}-limit`} />
+          <button disabled={!reply.trim() || isTooLong(reply, 1000)}>Review answer</button>
         </form>
+        <TooLong id={`${id}-limit`} text={reply} max={1000} />
         {q.point.kind === "budget" && timed && (
           <div className="row rate"><label htmlFor="rate">Your day rate</label>
             <input id="rate" value={draft.rate ?? ""} maxLength={30} placeholder="such as ₹2,000" onChange={(e) => { const rate = e.target.value; update((d) => ({ ...d, rate })); }} />
@@ -477,6 +481,7 @@ function Ask({ q, number, draft, update, shown, given, replace }: { q: Question;
           {settles.map((p) => <p key={p.id}><b>Before</b> <Badge point={p} /> <del>{lineFor(p)}</del></p>)}
           <p><b>After</b> <Badge point={next[0]!} /> <ins>{lineFor(next[0]!)}</ins></p>
           <p className="small">{next[0]!.why} The brief changes only if you approve.</p>
+          {changed.map((c) => <p key={c.point.id} className="notice"><b>This may change something already agreed.</b> {NAMES[c.point.kind]} is recorded as {lineFor(c.point)}, but this reply says “{c.words}”. Approving here does not change it. Ask the client which is right.</p>)}
           {others.length > 0 && <p className="notice">This reply also seems to answer: {others.map((k) => NAMES[k].toLowerCase()).join(" and ")}. Approving here does not record that. Paste the reply there too.</p>}
           <div className="row">
             <button className="primary" autoFocus={!given} onClick={() => replace(...next)}>Approve</button>
@@ -519,6 +524,13 @@ function Checklist({ title, points, ticked, setTicked }: { title: string; points
       {open.length > 0 && <><h3>To be confirmed first</h3><ul>{open.map((p) => <li key={p.id}><b>{NAMES[p.kind]}</b> ({STATUS_NAMES[p.status]})</li>)}</ul></>}
     </>
   );
+}
+
+const isTooLong = (text: string, max: number) => text.trim().length > max;
+/** A box that stops at its limit cuts a long paste without saying so, and the lost part may hold the budget. */
+function TooLong({ id, text, max }: { id: string; text: string; max: number }) {
+  const over = text.trim().length - max;
+  return <p id={id} role="status" className="error">{over > 0 ? `This is ${over.toLocaleString("en-IN")} characters too long. Nothing was cut. Remove the parts that are not about the work, down to ${max.toLocaleString("en-IN")}.` : ""}</p>;
 }
 
 function Copy({ text, name, plain = false, onCopy }: { text: string; name: string; plain?: boolean; onCopy?: () => void }) {

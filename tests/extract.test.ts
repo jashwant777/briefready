@@ -75,6 +75,23 @@ it.each([
   await expect(extract("hello")).rejects.toThrow();
 });
 
+it("asks once more when the reply has the wrong shape, and says what was wrong", async () => {
+  fetchMock.mockResolvedValueOnce(reply('{"points":[{"kind":"wrong"}]}')).mockResolvedValueOnce(reply(good));
+  expect(await extract("make it cheap")).toEqual({ proposals: [point], provider: "Adaption", usage: { input: 10, output: 14 } });
+  const { messages } = sent(1).body;
+  expect(messages.map((m: { role: string }) => m.role)).toEqual(["system", "user", "assistant", "user"]);
+  expect(messages[3].content).toContain("points.0.kind");
+});
+it("asks again only once, and never for a cut-off reply", async () => {
+  fetchMock.mockImplementation(async () => reply("Sure! Here it is"));
+  await expect(extract("hello")).rejects.toThrow("The reply was not JSON");
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  fetchMock.mockReset();
+  fetchMock.mockImplementation(async () => reply(good, "length"));
+  await expect(extract("hello")).rejects.toThrow("length");
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
 it("uses Groq when Adaption fails twice, and says so in the notice", async () => {
   expect(whoReads()).toBe("Adaption");
   vi.stubEnv("GROQ_API_KEY", "groq-test");

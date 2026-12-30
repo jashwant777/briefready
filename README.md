@@ -31,7 +31,7 @@ Put an Adaption API key in `.env.local`. Groq works too: set `BRIEFREADY_PROVIDE
 
 | File | Job |
 | --- | --- |
-| `src/lib/ai.ts` | Sends one request to Adaption, retries once, then tries Groq if it has a key. Checks the reply's shape |
+| `src/lib/ai.ts` | Sends one request to Adaption, retries once, then tries Groq if it has a key. Checks the reply's shape, and asks once more if it is wrong |
 | `src/lib/templates.ts` | 13 project types and the extra questions each one adds, two at most |
 | `src/lib/draft.ts` | Checks the draft saved in the browser before using it |
 | `src/lib/extract.ts` | Asks the AI for proposals. The AI never sets a score or a final label |
@@ -67,6 +67,7 @@ client message
 | The AI may suggest time but never a price. Budget options are the freelancer's day rate times the working days | The AI does not know anyone's prices |
 | One AI call to read, and one to suggest answers, with no tools and no chain of steps | It is cheaper, faster and easier to check |
 | A deadline or content owner is Confirmed only if the AI and the word rules agree | A real quote can still be about something else, such as the day of an event |
+| A reply that seems to change an agreed budget or deadline shows a warning | The brief should not stay out of date without anyone noticing |
 | Two budgets that disagree are both shown, and the client is asked which is right | Picking one would be a guess |
 | "3 weeks before" is worked out from the event date by code, and still needs a person to agree | The AI can get dates wrong, and so can we |
 | A reply waits for approval and shows before and after | Nothing agreed changes silently |
@@ -81,6 +82,8 @@ client message
 - Event dates, dates for part of the work and content owners are checked by the AI and by short word lists. Unusual wording can still get past both, or cause a question that was not needed.
 - English works best. Dates with Tamil and Hindi month names are read, but most word rules are English with some Hinglish. Suggested answers are always in English.
 - A second budget is found by short word lists, so unusual wording can hide it.
+- A message can be up to 8,000 characters. A longer one is not cut: the page asks you to shorten it.
+- The warning about a changed budget or deadline uses short word lists. It covers only those two, misses most Hinglish wording, and cannot compare a date with a period such as "3 weeks".
 - Amounts written in words, such as "twenty thousand", are left Unclear.
 - A quote longer than 20 words must match the message word for word, apart from case, spacing and punctuation.
 - "No", "not" and "without" are read by word rules, which can misread long sentences.
