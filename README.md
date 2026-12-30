@@ -73,7 +73,7 @@ client message
 
 - A matching quote does not prove the reading is right. A person still has to check it.
 - The vague-word list is short. It has a few Hinglish words and will miss other spellings.
-- Error rates have not been measured yet. The AI has only been tried on a few practice messages written by AI, which do not count as results. Suggested answers were tried on six of them.
+- Error rates have not been measured yet. The AI has only been tried on about 30 practice messages written by AI, which do not count as results. Suggested answers were tried on six of them.
 - Event dates, dates for part of the work and content owners are checked by the AI and by short word lists. Unusual wording can still get past both, or cause a question that was not needed.
 - Amounts written in words, such as "twenty thousand", are left Unclear.
 - A quote longer than 20 words must match the message word for word, apart from case, spacing and punctuation.
