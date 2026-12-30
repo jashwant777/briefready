@@ -97,14 +97,17 @@ export function decisionDebt(points: Point[], template: Template = "website"): Q
     .filter((p) => !looks.includes(p) || p === looks[0])
     .map((point) => {
       const also = point === looks[0] ? looks.slice(1) : [];
-      const quotes = [point, ...also].flatMap((p) => (p.evidence?.source === "message" ? [`“${p.evidence.text}”`] : []));
+      const quotes = [point, ...also].flatMap((p) => (p.evidence?.source === "message" ? [`“${p.evidence.text}”`, ...(p.other ? [`“${p.other}”`] : [])] : []));
       const words = quotes.length ? `You wrote ${quotes.join(" and ")}${/[.?!]”$/.test(quotes.at(-1)!) ? "" : "."} ` : "";
-      const ask = point.about === "event" ? "Is that the day of the event? What date do you need the work by?"
+      const ask = point.other ? "Which one is right?" : point.workedOut ? `We make that ${point.workedOut}. Is that the date you need it by?` : point.about === "event" ? "Is that the day of the event? What date do you need the work by?"
         : point.about === "part" ? "Is that date for only part of the work? What date do you need all of it by?" : questionFor(point.kind, template);
       return { point, also, ask: words + ask, risk: (point.kind === "contentOwner" && template !== "website" && template !== "store" ? "Work stops while everyone waits for content." : RISK[point.kind]) ?? "The builder has to guess what was meant.", weight: isField(point.kind) ? WEIGHTS[point.kind] : 0 };
     })
     .sort((a, b) => Number(a.point.status === "dontknow") - Number(b.point.status === "dontknow") || b.weight - a.weight);
 }
+
+/** Small talk: no work is described, so there is nothing to suggest answers for. A date alone is not a request. */
+export const nothingAsked = (points: Point[]) => points.every((p) => p.status === "missing" || (p.kind === "deadline" && p.status === "unclear"));
 
 export const toAsk = (points: Point[], template?: Template) => decisionDebt(points, template).filter((q) => q.point.status !== "dontknow");
 
@@ -124,7 +127,7 @@ export function lineFor(p: Point): string {
   // For something refused, a reading such as "a blog" would look like a request for one.
   const reading = p.reading && p.kind !== "exclusion" && !(quote && addsNothing(p.reading, quote)) ? p.reading : "";
   if (p.status === "unclear") {
-    const parts = [p.added ? `we wrote: ${p.added}` : quote ? `client wrote “${quote}”` : "", reading && `our reading: ${reading}`].filter(Boolean);
+    const parts = [p.added ? `we wrote: ${p.added}` : quote ? `client wrote “${quote}”${p.other ? ` and “${p.other}”` : ""}` : "", reading && `our reading: ${reading}`].filter(Boolean);
     return parts.length ? `To be confirmed (${parts.join("; ")})` : "To be confirmed";
   }
   return p.added ? `${p.added} (${p.picked ? "chosen from options we suggested" : "added by us"})` : quote ? `“${quote}”${reading ? ` (our reading: ${reading})` : ""}` : reading;

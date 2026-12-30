@@ -36,6 +36,10 @@ export interface Point {
   picked?: boolean;
   /** A date that seems to be for an event, or for part of the work. It changes the question. */
   about?: "event" | "part";
+  /** A second statement in the client's message that disagrees with this one, in their own words. */
+  other?: string;
+  /** A date worked out by code from the client's words, such as "3 weeks before" the wedding. A person still has to agree. */
+  workedOut?: string;
   /** Why the rules chose this label. */
   why: string;
   /** Unclear only because a person has not checked it. Vague or hedged words need a real answer instead. */

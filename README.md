@@ -2,6 +2,8 @@
 
 Turns an unclear client message into a brief both sides can agree on. Built by team Dracarys for CodeOfDuty, Round 2 (started 29 December 2026).
 
+**Live app:** https://briefready-rho-lake.vercel.app
+
 Paste a message. Each point is labelled **Confirmed**, **Unclear** or **Missing**, with the client's own words beside it. You get an editable brief, a checklist and ranked questions.
 
 **The AI proposes, code decides, a person approves.**
@@ -65,6 +67,8 @@ client message
 | The AI may suggest time but never a price. Budget options are the freelancer's day rate times the working days | The AI does not know anyone's prices |
 | One AI call to read, and one to suggest answers, with no tools and no chain of steps | It is cheaper, faster and easier to check |
 | A deadline or content owner is Confirmed only if the AI and the word rules agree | A real quote can still be about something else, such as the day of an event |
+| Two budgets that disagree are both shown, and the client is asked which is right | Picking one would be a guess |
+| "3 weeks before" is worked out from the event date by code, and still needs a person to agree | The AI can get dates wrong, and so can we |
 | A reply waits for approval and shows before and after | Nothing agreed changes silently |
 | If the AI fails, word rules take over and the screen says so | The user can still finish by hand |
 | Drafts stay in the browser, with no database yet | Nothing needs an account. Drafts cannot be shared between devices |
@@ -75,6 +79,8 @@ client message
 - The vague-word list is short. It has a few Hinglish words and will miss other spellings.
 - Error rates have not been measured yet. The AI has only been tried on about 30 practice messages written by AI, which do not count as results. Suggested answers were tried on six of them.
 - Event dates, dates for part of the work and content owners are checked by the AI and by short word lists. Unusual wording can still get past both, or cause a question that was not needed.
+- English works best. Dates with Tamil and Hindi month names are read, but most word rules are English with some Hinglish. Suggested answers are always in English.
+- A second budget is found by short word lists, so unusual wording can hide it.
 - Amounts written in words, such as "twenty thousand", are left Unclear.
 - A quote longer than 20 words must match the message word for word, apart from case, spacing and punctuation.
 - "No", "not" and "without" are read by word rules, which can misread long sentences.

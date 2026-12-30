@@ -1,14 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { briefText, checklist, checklistText, decisionDebt, GATE_NAMES, lineFor, NAMES, numbersFor, questionsText, STATUS_NAMES, toAsk, type Question } from "@/lib/brief";
+import { briefText, checklist, checklistText, decisionDebt, GATE_NAMES, lineFor, NAMES, nothingAsked, numbersFor, questionsText, STATUS_NAMES, toAsk, type Question } from "@/lib/brief";
 import { BAKERY_MESSAGE, BAKERY_OPTIONS, BAKERY_PROPOSALS, BAKERY_REPLIES } from "@/lib/example";
 import { readDraft, type Draft } from "@/lib/draft";
 import { addByHand, alsoAnswers, approve, buildPoints, mark, proposeAnswer } from "@/lib/label";
 import { blockers, earned, gate, isField, readiness, statusesOf, WEIGHTS, type Statuses } from "@/lib/score";
 import { pieces } from "@/lib/highlight";
 import { switchTemplate, TEMPLATE_KEYS, TEMPLATES } from "@/lib/templates";
-import { askAI, commonChoices, letterChoice, pick, pricedChoices } from "@/lib/options";
+import { askAI, commonChoices, gaveTime, letterChoice, pick, pricedChoices } from "@/lib/options";
 import { splitReply } from "@/lib/replies";
 import { FIELDS, type Choice, type Decoded, type Point, type Template } from "@/lib/types";
 
@@ -82,7 +82,7 @@ export default function Home({ provider }: { provider: string }) {
             <p>Paste their message. You will see what is confirmed, what is unclear, and what to ask next.</p>
             <form onSubmit={(e) => { e.preventDefault(); void decode(text.trim()); }}>
               <label htmlFor="message">Client’s message</label>
-              <textarea id="message" rows={8} maxLength={MAX} value={text} onChange={(e) => setText(e.target.value)} placeholder="Copy it from chat or email, in any language" aria-describedby="privacy" />
+              <textarea id="message" rows={8} maxLength={MAX} value={text} onChange={(e) => setText(e.target.value)} placeholder="Copy it from chat or email. English works best" aria-describedby="privacy" />
               <p id="privacy" className="small">The message is sent to an AI model hosted by {provider}, to be read and to suggest answers. Remove phone numbers, addresses and other private details first. Your draft is kept only in this browser.</p>
               <div className="row">
                 <button className="primary" disabled={busy || !text.trim()}>{busy ? "Reading the message…" : "Check this message"}</button>
@@ -99,6 +99,14 @@ export default function Home({ provider }: { provider: string }) {
               </div>
               <button onClick={() => example(false)} disabled={busy}>Try the bakery example</button>
               <button onClick={() => example(true)} disabled={busy}>See it answered</button>
+            </div>
+            <div className="ideas">
+              <h3>How it keeps you safe</h3>
+              <dl>
+                <dt>Evidence Chain</dt><dd>Every Confirmed or Unclear point from the message shows the client’s own words. If the words are not there, the point is rejected.</dd>
+                <dt>Decision Debt and Brief Readiness score</dt><dd>Open decisions are ranked by how much they matter. Fixed rules set the score, not the AI.</dd>
+                <dt>Client Room</dt><dd>Paste the client’s reply, compare before and after, then approve or reject it. A page where the client answers directly is not built yet.</dd>
+              </dl>
             </div>
             <p role="alert" className="error">{error}</p>
           </section>
@@ -131,7 +139,7 @@ const wordsIn = (p: Point) => (p.added ?? p.evidence?.text ?? "").slice(0, 300);
 function useOptions(draft: Draft, update: (change: (d: Draft) => Draft) => void, active: boolean) {
   const { points, template, message, mode, options } = draft;
   const basis = basisOf(points, template);
-  const wanted = active && mode === "ai" && options?.basis !== basis;
+  const wanted = active && mode === "ai" && options?.basis !== basis && !nothingAsked(points);
   useEffect(() => {
     if (!wanted) return;
     const asks = toAsk(points, template).map((q) => q.point);
@@ -211,7 +219,7 @@ function Workspace({ draft, setDraft: save, update }: { draft: Draft; setDraft: 
       <section className="status" aria-label="Readiness">
         <input className="title" aria-label="Brief title" placeholder="Name this brief" value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} />
         <div className="meter" role="img" aria-label={`Brief Readiness ${score}%`}><span style={{ width: `${score}%` }} /></div>
-        <p aria-live="polite"><strong>{score}%</strong> <span className={`gate ${label}`}>{GATE_NAMES[label]}</span></p>
+        <p aria-live="polite">Brief Readiness <strong>{score}%</strong> <span className={`gate ${label}`}>{GATE_NAMES[label]}</span></p>
         <p className="small wide">{label === "ready" ? "Enough is settled to quote." : label === "advice" ? "The client wants advice. Not enough is settled to quote." : `Still to settle: ${open.map((f) => NAMES[f].toLowerCase()).join(", ")}.`}</p>
         <Breakdown statuses={statuses} />
         <div className="row actions">
@@ -222,6 +230,7 @@ function Workspace({ draft, setDraft: save, update }: { draft: Draft; setDraft: 
         </div>
       </section>
 
+      {draft.mode === "ai" && nothingAsked(points) && <p className="notice">No request found yet. This message does not say what the client wants, so nothing is suggested. Send them the questions, or start over with their next message.</p>}
       {draft.notice && <p className="notice">{draft.notice}</p>}
       {draft.rejected > 0 && <p className="notice">{draft.rejected} AI {draft.rejected === 1 ? "suggestion was" : "suggestions were"} rejected because the quoted words are not in the message.</p>}
 
@@ -244,6 +253,7 @@ function Workspace({ draft, setDraft: save, update }: { draft: Draft; setDraft: 
           </nav>
           {tab === "points" && (
             <>
+              <p className="small lead"><b>Evidence Chain:</b> select a point to see the client’s words behind it.</p>
               <ul className="points">
                 {points.map((p) => <PointRow key={p.id} point={p} open={selected === p.id} toggle={() => setSelected(selected === p.id ? null : p.id)} replace={replace} remove={() => { remove(p.id); setSelected(null); }} />)}
               </ul>
@@ -330,17 +340,21 @@ function PointRow({ point, open, toggle, replace, remove }: { point: Point; open
   );
 }
 
-interface Shown { list: Choice[]; from: "ai" | "common" | "rate" | "example" }
+interface Shown { list: Choice[]; from: "ai" | "common" | "rate" | "example" | "worked" }
 
 function Questions({ draft, update, finding, replace }: { draft: Draft; update: (change: (d: Draft) => Draft) => void; finding: boolean; replace: (...p: Point[]) => void }) {
   const { points, template, options } = draft;
   const [include, setInclude] = useState(true);
   const optionsFor = (p: Point): Shown => {
     const stays = (list: Choice[]) => list.filter((c) => !draft.removed?.includes(`${p.id}|${c.text}`));
+    if (draft.mode === "ai" && nothingAsked(points)) return { list: [], from: "common" };
+    // When the client's own words disagree, new options would only add a third answer.
+    if (p.other) return { list: [], from: "common" };
+    if (p.workedOut) return { list: stays([{ text: p.workedOut, because: null }]), from: "worked" };
     if (p.kind === "budget") return { list: stays(pricedChoices((options?.choices.deadline ?? []).filter((c) => !draft.removed?.includes(`deadline|${c.text}`)), draft.rate ?? "")), from: "rate" };
     const made = options?.choices[p.id];
     if (made?.length) return { list: stays(made), from: draft.mode === "example" ? "example" : "ai" };
-    return { list: finding && askAI(p.kind) ? [] : stays(commonChoices(p.kind, template)), from: "common" };
+    return { list: (finding && askAI(p.kind)) || gaveTime(p, new Date()) ? [] : stays(commonChoices(p.kind, template)), from: "common" };
   };
   const texts = Object.fromEntries(points.map((p) => [p.id, include ? optionsFor(p).list.map((c) => c.text) : []]));
   const numbers = numbersFor(points, template, draft.asked);
@@ -381,7 +395,7 @@ function Questions({ draft, update, finding, replace }: { draft: Draft; update: 
   if (!debt.length) return <div ref={box} tabIndex={-1}><p>Nothing is left to ask.</p></div>;
   return (
     <div ref={box} tabIndex={-1} className="stack">
-      <p>Open decisions, most important first. Send the questions, then paste or pick each answer here.</p>
+      <p><b>Decision Debt:</b> open decisions, most important first. Send the questions, then paste or pick each answer here.</p>
       <label className="check"><input type="checkbox" checked={include} onChange={(e) => setInclude(e.target.checked)} /> Include the options when I copy, so the client can reply with a letter</label>
       <p role="status" className="small">{finding ? "Finding options that fit this project…" : ""}</p>
       {options?.failed && !finding && <p className="notice row"><span>AI options are unavailable, so you see common ones.</span><button onClick={() => update((d) => ({ ...d, options: undefined }))}>Try again</button></p>}
@@ -389,7 +403,7 @@ function Questions({ draft, update, finding, replace }: { draft: Draft; update: 
       {rest > 0 && <Copy text={questionsText(points, "rest", template, texts, numbers)} onCopy={() => copied(false)} name={`Copy ${rest} smaller ${rest === 1 ? "question" : "questions"}`} plain={key > 0} />}
       {asks.length > 0 && (
         <details className="whole">
-          <summary>Paste the client’s whole reply</summary>
+          <summary>Client Room: paste the client’s whole reply</summary>
           <form onSubmit={(e) => { e.preventDefault(); sortReply(); }}>
             <label htmlFor="whole">Reply with question numbers, such as “1b, 2a, 3. We will send photos”</label>
             <textarea id="whole" rows={4} maxLength={4000} value={whole} onChange={(e) => setWhole(e.target.value)} />
@@ -414,7 +428,7 @@ function quickAnswers(kind: Point["kind"]): [string, (p: Point) => Point][] {
   }
 }
 
-const FROM = { ai: "Suggested by AI for this project. Not the client’s words.", common: "Common options for this type of project.", example: "Options we wrote for this example.",
+const FROM = { ai: "Suggested by AI for this project. Not the client’s words.", common: "Common options for this type of project.", example: "Options we wrote for this example.", worked: "Worked out by BriefReady from the dates the client gave.",
   rate: "Your day rate × the working days in each time option, for one person working full time." } as const;
 
 function Ask({ q, number, draft, update, shown, given, replace }: { q: Question; number?: number; /** This question's part of a whole pasted reply. */ given?: string; draft: Draft; update: (change: (d: Draft) => Draft) => void; shown: Shown; replace: (...p: Point[]) => void }) {
@@ -446,7 +460,7 @@ function Ask({ q, number, draft, update, shown, given, replace }: { q: Question;
         )}
         {shown.list.length > 0 && (
           <div className="choices" role="group" aria-label={`Options for ${NAMES[q.point.kind].toLowerCase()}`}>
-            <p className="small">{FROM[shown.from]}{q.point.kind === "deadline" && shown.from !== "common" ? " Rough estimates: remove any you could not meet." : ""}</p>
+            <p className="small">{FROM[shown.from]}{q.point.kind === "deadline" && shown.from !== "common" && shown.from !== "worked" ? " Rough estimates: remove any you could not meet." : ""}</p>
             <ul>{shown.list.map((c, i) => (
               <li key={c.text}>
                 <button onClick={() => setNext(settles.map((p) => pick(p, c.text, new Date())))}>{c.text}{i === 0 && shown.list.length > 1 && shown.from === "ai" && <span className="best">Best fit</span>}

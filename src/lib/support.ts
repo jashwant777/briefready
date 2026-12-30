@@ -1,4 +1,4 @@
-import { DURATION, isEarliest } from "./rules";
+import { DURATION, isEarliest, parseMoney } from "./rules";
 import type { About } from "./types";
 
 // A quote proves the client wrote the words. These rules check that the words answer the question.
@@ -23,7 +23,7 @@ const LIMIT = re("\\b(?:by|before|until|till|latest|(?:not|no) later than|within
 const LIMIT_EVENT = re(`\\b(?:before|by|in time for|(?:ready|done|finished|live|completed?) for)${NEAR}\\s+${EVENT}(?:\\s+(?:is|which is|that is))?(?:\\s+(?:on|in))?\\s*$`);
 /** "ready on 5 May", "need it on 5 May", "deliver the banner on 5 May" */
 const NEED = re("\\b(?:ready|live|up|deliver(?:ed|y)?|launch(?:ed)?|finish(?:ed)?|completed?|done|submit(?:ted)?|need(?:ed)?|want(?:ed)?|required|reach(?:es)?|send|chahiye)((?:\\s+[\\p{L}\\p{N}'’]+){0,5})\\s*[:-]?\\s*$");
-const AFTER = /^\s*(?:tak\b|se pehle|ke andar|(?:ko|mein|me) (?:chahiye|ready|de)|latest|at the latest|deadline)|\bby then\b/iu;
+const AFTER = /^\s*(?:tak\b|se pehle|ke andar|(?:ko|mein|me) (?:chahiye|ready|de)|latest|at the latest|deadline)|\bby then\b|^\s*(?:க்குள்|க்கு\s*முன்|तक|से पहले|के अंदर|(?:को|में) चाहिए)/iu;
 const HAS_EVENT = re(`\\b${EVENT}\\b`);
 
 /** What a date in the client's message is for. "unknown" means the words do not say, so the client is asked. */
@@ -59,6 +59,31 @@ export function coversPart(message: string, start: number, deliverable: string):
   if (items.length > 1 && named.length > 0 && named.length < items.length) return true;
   // "se pehle" means "before", so it is not a first step.
   return PART.test(s.text.replace(/\bse pehle\b/gi, ""));
+}
+
+const ABOUT_BUDGET = /\b(?:budget|spend|afford|max(?:imum)?)\b/i;
+const OTHER_MONEY = /\b(?:sell(?:s|ing)?|pric(?:e|es|ed|ing)|products?|items?|orders?|customers?|fees?|each|advance|up ?front|half|deposit|salary|rent|turnover|revenue|currently|already|paid|discount|free|shipping|delivery|ads?|ad spend|hosting|domain|printing)\b/i;
+/** A second amount that disagrees with the budget, such as "my partner says max 20k". Returns the client's own words. */
+export function otherBudget(message: string, start: number, end: number): string | null {
+  const main = parseMoney(message.slice(start, end), true);
+  if (!main) return null;
+  let from = 0;
+  for (let m = parseMoney(message); m; m = parseMoney(message.slice(from))) {
+    const at = from + m.start;
+    const until = from + m.end;
+    from = until;
+    if ((at < end && until > start) || m.per !== main.per || (m.low === main.low && m.high === main.high)) continue;
+    const s = sentenceAt(message, at);
+    const clauseStart = s.start + Math.max(0, ...[...message.slice(s.start, at).matchAll(/,\s*|\bbut\s+/gi)].map((c) => c.index + c[0].length));
+    // "2k is the max" puts the limit after the amount.
+    const tail = /^\s*(?:is\s+)?(?:(?:the|my|our|his|her|their)\s+)?(?:max(?:imum)?|limit|at most|tops)\b/i.exec(message.slice(until, s.end))?.[0] ?? "";
+    const limit = tail ? "most" : m.limit;
+    const clause = message.slice(clauseStart, until + tail.length);
+    if (OTHER_MONEY.test(message.slice(clauseStart, s.end).split(",")[0]!) || Math.max(m.high, main.high) > 10 * Math.min(m.low, main.low)) continue;
+    // "30k, up to 35k" is a range. "30k, max 20k" is a disagreement.
+    if (limit === "most" ? m.high < main.low : limit === "least" ? m.low > main.high : ABOUT_BUDGET.test(clause)) return s.start >= end || s.end <= start ? s.text : clause;
+  }
+  return null;
 }
 
 const PERSON = /\b(?:i|we|you|he|she|they|us|me|my|our|your|client|freelancer|hum|main|mai|aap|tum|please|pls|kindly)\b|['’]ll\b/iu;

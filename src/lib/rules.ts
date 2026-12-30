@@ -99,7 +99,9 @@ const LETTER_AND_MORE = /^\W*(?:\d{1,2}\W*)?(?:option\s+)?(?:[bc]\s+[\p{L}\p{N}]
 /** A reply that was sent but does not answer what was asked. */
 export function isNonAnswer(reply: string, kind: Kind): boolean {
   const t = reply.trim();
-  if (/\?\W*$/.test(t) || ACKNOWLEDGED.test(t) || /^\W*(?:\d{1,2}\W*)?(?:option\s+)?[a-z]\W*$/i.test(t) || LETTER_AND_MORE.test(t) || PUT_OFF.test(t)) return true;
+  // "2b" names an option, but "20k" is an amount.
+  const letter = /^\W*(?:\d{1,2}\W*)?(?:option\s+)?[a-z]\W*$/i.test(t) && !(kind === "budget" && /^\W*\d+\s*[kl]\W*$/i.test(t));
+  if (/\?\W*$/.test(t) || ACKNOWLEDGED.test(t) || letter || LETTER_AND_MORE.test(t) || PUT_OFF.test(t)) return true;
   return YES_NO.test(t) && kind !== "hosting" && kind !== "accounts" && kind !== "exclusion";
 }
 
@@ -127,7 +129,7 @@ export function saysFlexible(text: string, field: "deadline" | "budget"): boolea
 }
 
 export interface Money { low: number; high: number; currency: string | null; /** "month" in "10k per month". */ per?: string; /** "at least 20k" and "up to 20k" are limits, not the amount itself. */ limit?: "least" | "most" }
-const MONEY = /(₹|\brs\.?|\binr|\$|\busd|€|£)?\s*(\d[\d,]*(?:\.\d+)?)\s*(k|lakhs?|lacs?|l|thousand|hazaa?r|crores?|cr)?\b(?:\s*(?:-|–|—|to|se|(?<=\bbetween\s[^.;\n]{1,20})and)\s*(?:₹|rs\.?|inr|\$|usd|€|£)?\s*(\d[\d,]*(?:\.\d+)?)\s*(k|lakhs?|lacs?|l|thousand|hazaa?r|crores?|cr)?\b)?(\s*(?:rupees?|rs\b|inr|dollars?|usd))?/gi;
+const MONEY = /(₹|\brs\.?|\binr|\$|\busd|€|£)?\s*(\d[\d,]*(?:\.\d+)?)\s*(k|lakhs?|lacs?|l|thousand|hazaa?r|crores?|cr)?\b(?:\s*(?:-|–|—|to|se|(?<=\bbetween\s[^.;\n]{1,20})and)\s*(?:₹|rs\.?|inr|\$|usd|€|£)?\s*(\d[\d,]*(?:\.\d+)?)\s*(k|lakhs?|lacs?|l|thousand|hazaa?r|crores?|cr)?\b)?(\s*(?:rupees?|rs\b|inr|dollars?|usd|ரூபாய்|रुपय[ेा]|रुपए))?/gi;
 
 function scale(unit: string | undefined): number {
   if (!unit) return 1;
@@ -149,7 +151,7 @@ export function parseMoney(text: string, topicIsMoney = false): (Money & { start
     const high = b ? num(b) * scale(unitB ?? unitA) : low;
     if (high < low || high === 0) continue;
     const mark = `${symbol ?? ""}${word ?? ""}`.toLowerCase();
-    const currency = /\$|usd|dollar/.test(mark) ? "$" : /₹|rs|inr|rup/.test(mark) ? "₹" : /€|£/.test(mark) ? mark.trim() : null;
+    const currency = /\$|usd|dollar/.test(mark) ? "$" : /₹|rs|inr|rup|ரூ|रु/.test(mark) ? "₹" : /€|£/.test(mark) ? mark.trim() : null;
     const lead = whole.length - whole.trimStart().length;
     const before = text.slice(0, m.index + lead);
     const limit = /\b(?:up ?to|under|below|less than|(?:no|not) (?:more|above|over|higher) than|not (?:above|over)|max(?:imum)?(?: of)?|within|(?:ca|wo)n['’]?t (?:go|spend) (?:above|over|more than))[\s:]*$/i.test(before) ? "most"
@@ -184,25 +186,65 @@ export const DURATION = /\b(?:\d+|one|two|three|four|five|six|seven|eight|nine|t
 
 const LOOSE = /\b(?:(?:next|this|coming) (?:week|month|year)|couple|few)\b/i;
 
+/** Month names in Tamil and Hindi script, January first. The date library does not read them. */
+const LOCAL_MONTHS = ["ஜனவரி|जनवरी", "பிப்ரவரி|பெப்ரவரி|फ़रवरी|फरवरी", "மார்ச்|मार्च", "ஏப்ரல்|अप्रैल", "மே(?!ல)|मई", "ஜூன்|जून", "ஜூலை|जुलाई", "ஆகஸ்ட்|अगस्त",
+  "செப்டம்பர்|सितंबर|सितम्बर", "அக்டோபர்|अक्टूबर|अक्तूबर", "நவம்பர்|नवंबर|नवम्बर", "டிசம்பர்|दिसंबर|दिसम्बर"];
+const LOCAL_MONTH = LOCAL_MONTHS.map((m) => `(?:${m})`).join("|");
+const LOCAL_DATE = new RegExp(`(?<!\\d)(\\d{1,2})\\s*(${LOCAL_MONTH})|(${LOCAL_MONTH})\\s*(\\d{1,2})(?!\\d)`);
+function localDate(text: string, now: Date): { start: number; end: number; date: Date } | null {
+  const m = LOCAL_DATE.exec(text);
+  if (!m) return null;
+  const day = Number(m[1] ?? m[4]);
+  const month = LOCAL_MONTHS.findIndex((names) => new RegExp(`^(?:${names})`).test(m[2] ?? m[3]!));
+  const today = new Date(now).setHours(0, 0, 0, 0);
+  let date = new Date(now.getFullYear(), month, day);
+  if (date.getMonth() !== month) return null; // such as 31 February
+  if (date.getTime() < today) date = new Date(now.getFullYear() + 1, month, day);
+  return { start: m.index, end: m.index + m[0].length, date };
+}
+const show = (d: Date) => d.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+
+const COUNT: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+const BEFORE_EVENT = /\b(\d{1,2}|an?|one|two|three|four|five|six|seven|eight|nine|ten)\s+(day|week|month)s?\s+(?:before|prior|earlier|in advance)\b/i;
+/** "Need it 3 weeks before" counts back from a date elsewhere in the message. Null when the words do not count back, or already give the date. */
+export function countsBack(message: string, start: number, end: number, now: Date): { date: Date | null; reading: string; from: string } | null {
+  const words = message.slice(start, end);
+  const m = BEFORE_EVENT.exec(words);
+  if (!m) return null;
+  // The date library reads "3 weeks before 22 Feb", but takes "3 weeks before" alone to mean three weeks ago.
+  const direct = parseDeadline(words, now);
+  if (direct?.dated && !direct.past && !direct.other) return null;
+  const after = start + m.index + m[0].length;
+  const inside = parseDeadline(" ".repeat(after) + message.slice(after, end), now);
+  const event = inside?.dated ? inside : parseDeadline(message.slice(0, start) + " ".repeat(end - start) + message.slice(end), now);
+  if (!event?.date || event.past || event.other) return { date: null, reading: "", from: "" };
+  const n = COUNT[m[1]!.toLowerCase()] ?? Number(m[1]);
+  const date = new Date(event.date);
+  if (/month/i.test(m[2]!)) date.setMonth(date.getMonth() - n); else date.setDate(date.getDate() - n * (/week/i.test(m[2]!) ? 7 : 1));
+  return { date, reading: show(date), from: message.slice(event.start, event.end) };
+}
+
 /** Only a real date or a counted period settles a deadline. "Next month" and "quickly" do not. */
-export function parseDeadline(text: string, now: Date): { start: number; end: number; reading: string; past: boolean; dated: boolean; /** Another date that does not agree with this one. */ other: string | null } | null {
+export function parseDeadline(text: string, now: Date): { start: number; end: number; reading: string; past: boolean; dated: boolean; /** Another date that does not agree with this one. */ other: string | null; /** The calendar day, when one is stated. */ date: Date | null } | null {
   const hits = (MONTH_FIRST.test(text) ? chrono.en : chrono.en.GB).parse(text, now, { forwardDate: true })
-    .filter((r) => (r.start.isCertain("day") || r.start.isCertain("weekday")) && (!LOOSE.test(r.text) || /\b(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?\b/i.test(r.text)));
+    // "Around 1 min" is how long a video is, not a day.
+    .filter((r) => !/\d\s*(?:min(?:ute)?s?|h(?:ou)?rs?|sec(?:ond)?s?)\b/i.test(r.text) && (r.start.isCertain("day") || r.start.isCertain("weekday")) && (!LOOSE.test(r.text) || /\b(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?\b/i.test(r.text)));
   const needed = hits.filter((r) => !isEarliest(text.slice(0, r.index)));
   const hit = needed[0] ?? hits[0];
   const period = DURATION.exec(text) ?? A_PERIOD.exec(text);
   // "2 weeks after payment" counts from a day nobody knows yet, so no calendar date is worked out.
   if (period && /^\s*(?:after|from|of|once)\b(?!\s+(?:now|today)\b)(?=\s+\S)/i.test(text.slice(period.index + period[0].length))) {
-    return { start: period.index, end: period.index + period[0].length, reading: `${period[0]}, counted from another event`, past: false, dated: false, other: null };
+    return { start: period.index, end: period.index + period[0].length, reading: `${period[0]}, counted from another event`, past: false, dated: false, other: null, date: null };
   }
   const clash = hit && needed.find((r) => Math.abs((r.end ?? r.start).date().getTime() - (hit.end ?? hit.start).date().getTime()) > 3 * 86_400_000);
   if (hit && !(period && period.index < hit.index)) {
-    const show = (d: Date) => d.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
     const date = hit.end && show(hit.end.date()) !== show(hit.start.date()) ? `${show(hit.start.date())} to ${show(hit.end.date())}` : show(hit.start.date());
     const past = (hit.end ?? hit.start).date().getTime() < new Date(now).setHours(0, 0, 0, 0);
-    return { start: hit.index, end: hit.index + hit.text.length, reading: period ? `${hit.text}, about ${date}` : date, past, dated: true, other: clash?.text ?? null };
+    return { start: hit.index, end: hit.index + hit.text.length, reading: period ? `${hit.text}, about ${date}` : date, past, dated: true, other: clash?.text ?? null, date: (hit.end ?? hit.start).date() };
   }
-  return period ? { start: period.index, end: period.index + period[0].length, reading: period[0], past: false, dated: false, other: null } : null;
+  const local = localDate(text, now);
+  if (local) return { start: local.start, end: local.end, reading: show(local.date), past: false, dated: true, other: null, date: local.date };
+  return period ? { start: period.index, end: period.index + period[0].length, reading: period[0], past: false, dated: false, other: null, date: null } : null;
 }
 
 const TYPE_WORDS: [Template, RegExp][] = [
@@ -214,14 +256,17 @@ const TYPE_WORDS: [Template, RegExp][] = [
   ["writing", /\b(?:(?:content|copy|article|blog|script|technical|resume|ghost)[- ]?writ(?:ing|ers?)|(?:website|web) (?:content|copy)|articles?|blog posts?|product descriptions?|proofread(?:ing)?|translat(?:e|ion|ing))\b/gi],
   ["marketing", /\b(?:seo(?! friendly|-friendly)|(?:google|facebook|fb|instagram|insta|meta|youtube|paid|online) ads?|ad campaigns?|digital marketing|google rank(?:ing)?|rank (?:on|in) google|lead generation)\b/gi],
   ["photo", /\b(?:photo ?shoots?|photograph(?:y|ers?)|product photos? (?:shoot|taken))\b/gi],
-  ["website", /\b(?:web\s?-?sites?|web\s?-?pages?|landing pages?|wordpress|(?:online )?portfolios?)\b/gi],
-  ["logo", /\b(?:logos?|branding|(?:visiting|business|menu) cards?|posters?|banners?|flyers?|brochures?|graphic design|(?:packaging|label|sticker|t-?\s?shirt|invitation|card|menu|book cover) designs?|ppts?|powerpoints?|presentations?|pitch decks?|invitation cards?)\b/gi],
-  ["video", /\b(?:videos?|reels?|youtube)\b/gi],
+  ["website", /(?:வெப்சைட்|இணையதளம்|वेबसाइट)|\b(?:web\s?-?sites?|web\s?-?pages?|landing pages?|wordpress|(?:online )?portfolios?)\b/gi],
+  ["logo", /(?:லோகோ|போஸ்டர்|लोगो(?!ं)|पोस्टर)|\b(?:logos?|branding|(?:visiting|business|menu) cards?|posters?|banners?|flyers?|brochures?|graphic design|(?:packaging|label|sticker|t-?\s?shirt|invitation|card|menu|book cover) designs?|ppts?|powerpoints?|presentations?|pitch decks?|invitation cards?)\b/gi],
+  ["video", /(?:வீடியோ|वीडियो)|\b(?:videos?|reels?|youtube)\b/gi],
   ["social", /\b(?:social media|instagram|insta|facebook|linkedin)\b/gi],
 ];
 
 /** Often mentioned in passing, as in "I will send an Excel sheet", so these count only when nothing clearer is there. */
 const PASSING = /^(?:excel|google ?sheet|spreadsheet|presentation|ppt|powerpoint|(?:online )?portfolio|invitation cards?$)/i;
+
+/** A client who never says "software" may still describe it. One of these words alone proves nothing, so two are needed. */
+const SOFTWARE_HINTS = /\b(?:appointments?|bookings?|reminders?|front desk|invoices?|inventory|payroll|attendance|stock|branches)\b/gi;
 
 /** The first thing asked for decides the type. Refused items do not count, and "for my online shop" or "shop ke liye" counts last. */
 export function detectTemplate(text: string): Template {
@@ -229,6 +274,7 @@ export function detectTemplate(text: string): Template {
     .filter((m) => !isExcluded(text, m.index, m.index + m[0].length))
     .map((m) => ({ type, at: m.index, last: PASSING.test(m[0]) ? 2 : Number(/\bfor (?:my|our|the|an?)\s+(?:[\p{L}-]+\s+)?$/iu.test(text.slice(0, m.index)) || /^\s+(?:[\p{L}-]+\s+)?ke liye\b/iu.test(text.slice(m.index + m[0].length))) })))
     .sort((a, b) => a.last - b.last || a.at - b.at);
-  const first = hits[0]?.type ?? "general";
+  const hints = new Set((text.match(SOFTWARE_HINTS) ?? []).map((w) => w.toLowerCase().replace(/s$/, "")));
+  const first = hits[0]?.type ?? (hints.size >= 2 ? "software" : "general");
   return first === "website" && hits.some((h) => h.type === "store") ? "store" : first;
 }

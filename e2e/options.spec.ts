@@ -57,6 +57,29 @@ test("without AI options the common ones appear, and it can try again", async ({
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByText("Finding options that fit this project…")).toBeVisible();
 });
+test("a worked-out date and two budgets are settled by the client", async ({ page }) => {
+  await open(page, "Our naming ceremony is on 14 March 2031, need invitation cards. They should reach us 10 days before. I can spend 4k, my husband thinks 2k is the max.");
+  await expect(ask(page, "Deadline")).toContainText("We make that 4 March 2031. Is that the date you need it by?");
+  await expect(ask(page, "Budget")).toContainText("“I can spend 4k” and “my husband thinks 2k is the max”. Which one is right?");
+  await ask(page, "Deadline").getByRole("button", { name: "4 March 2031", exact: true }).click();
+  await page.getByRole("button", { name: "Approve" }).click();
+  await ask(page, "Budget").getByLabel("Client’s answer").fill("4k");
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".diff ins")).toContainText("4k");
+  await page.getByRole("button", { name: "Approve" }).click();
+  await expect(ask(page, "Deadline")).toHaveCount(0);
+  await expect(ask(page, "Budget")).toHaveCount(0);
+});
+test("small talk gets no suggested answers", async ({ page }) => {
+  let calls = 0;
+  page.on("request", (r) => { if (r.url().endsWith("/api/suggest")) calls++; });
+  await open(page, "Hi, are you free this week? Wanted to discuss something");
+  await expect(page.getByText("No request found yet.")).toBeVisible();
+  await expect(ask(page, "Deliverable")).toBeVisible();
+  await expect(page.locator(".choices li")).toHaveCount(0);
+  await page.waitForTimeout(800);
+  expect(calls).toBe(0);
+});
 test("options are fetched once, before the questions open", async ({ page }) => {
   let calls = 0;
   page.on("request", (r) => { if (r.url().endsWith("/api/suggest")) calls++; });

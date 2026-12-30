@@ -1,6 +1,7 @@
 import { addByHand } from "./label";
 import { locate } from "./quote";
-import { formatMoney, isNonAnswer, mentionsUnknown, parseMoney } from "./rules";
+import { countsBack, formatMoney, isNonAnswer, mentionsUnknown, parseDeadline, parseMoney } from "./rules";
+import { coversPart } from "./support";
 import { TEMPLATES } from "./templates";
 import type { Choice, Kind, Point, Template } from "./types";
 
@@ -54,6 +55,18 @@ const COMMON: Partial<Record<Kind, string[]>> = {
   style: ["Plain, with lots of white space", "Bright, with large pictures", "Dark, with large text"],
 };
 
+/** Our usual times, such as "Within 3 months", would argue with a client who already gave a date. */
+export const gaveTime = (p: Point, now: Date) => p.kind === "deadline" && (!!p.about || !!p.other || (p.evidence !== null && parseDeadline(p.evidence.text, now) !== null));
+
+/** The last day the client's own words allow, or null when they do not give one clear day. */
+function lastDay(message: string, asked: string, now: Date): Date | null {
+  const at = asked ? message.indexOf(asked) : -1;
+  const back = at < 0 ? null : countsBack(message, at, at + asked.length, now);
+  if (back?.date) return back.date;
+  const d = parseDeadline(message, now);
+  return d?.date && !d.past && !d.other && !coversPart(message, d.start, "") ? d.date : null;
+}
+
 /** Fixed options that we wrote. They fit the type of project, not this client. */
 export function commonChoices(kind: Kind, template: Template): Choice[] {
   const { content } = TEMPLATES[template];
@@ -92,12 +105,17 @@ interface Raw { text: string; quote: string }
 export function checkChoices(kind: Kind, raw: Raw[], message: string, refused: string[], now: Date, asked = ""): Choice[] {
   const blocked = new Set(refused.flatMap(keyWords));
   const blank = { id: kind, kind, status: "missing", reading: "", evidence: null, added: null, why: "", approvable: false } satisfies Point;
+  const last = kind === "deadline" ? lastDay(message, asked, now) : null;
   const out: Choice[] = [];
   for (const { text: given, quote } of raw) {
     const text = given.replace(/\s+/g, " ").trim().replace(/\.$/, "").replace(/^yes\s*[:,]\s*(.)/i, (_, c: string) => c.toUpperCase()).replace(/^(client|freelancer)\b/i, (w) => `The ${w.toLowerCase()}`);
     if (text.length < 2 || text.length > 140 || out.some((o) => o.text.toLowerCase() === text.toLowerCase())) continue;
-    if (kind === "deadline" && !periodOf(text)) continue;
+    const period = kind === "deadline" ? periodOf(text) : null;
+    // "2 weeks before the wedding" is a date to finish, not how long the work takes.
+    if (kind === "deadline" && (!period || /^(?:before|after|prior|earlier|ahead)\b/i.test(period.covers))) continue;
+    if (period && last && now.getTime() + (period.low / 5) * 7 * 86_400_000 > last.getTime() + 86_400_000) continue; // it would finish too late
     if (/\b(?:i|we|you|my|our|your|us)\b/i.test(text)) continue; // it would not be clear who "you" is in the brief
+    if (/(?!\p{Script=Latin})\p{L}/u.test(text)) continue; // these checks only understand English
     if (LEANS_ON_OTHERS.test(text) || (kind === "definitionOfDone" && OUTSIDE_CONTROL.test(text)) || ((kind === "style" || kind === "vague") && ABOUT_EXAMPLES.test(text))) continue;
     if (parseMoney(text)) continue; // the AI does not know anyone's prices
     if (isNonAnswer(text, kind) || mentionsUnknown(text) || keyWords(text).some((w) => blocked.has(w))) continue;

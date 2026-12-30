@@ -28,15 +28,16 @@ Rules for every option:
 - Make it fit this client's business, problem and settled answers. If the client describes problems and not a product, suggest what would solve those problems. If the client names what they want, stay within it and do not suggest a different product.
 - Put the option that fits best first. Make the options clearly different, such as a small, a medium and a larger choice.
 - Each option must make sense alone. Never write "all above".
-- Write a complete answer in at most 14 words of plain English. No question, no "maybe", no "other", no "not sure".
+- Write a complete answer in at most 14 words of plain English, even when the message is in another language. No question, no "maybe", no "other", no "not sure".
 - Write "the client" and "the freelancer". Never write I, we, you, our or your.
 - Do not start with "Yes".
 - Use concrete words. Avoid words such as modern, simple, fast, professional, basic and user-friendly.
+- Never go against the client's words, such as a later date or a bigger job than they asked for.
 - Never mention a price or an amount of money. Never include anything the client refused.
 - quote: only when words in the message directly name this need or problem, copy them character for character. Otherwise use an empty string. Most options have an empty string.
 - Answer every question in the list.
 
-Deadline: suggest how long the work would take one experienced freelancer working full time, counted from the start. Begin with the period in digits, then a colon and what it covers, for example "3 to 4 weeks: ordering and payment only". Allow time for testing and changes. Never give a calendar date.
+Deadline: suggest how long the work would take one experienced freelancer working full time, counted from the start. Begin with the period in digits, then a colon and what it covers, for example "3 to 4 weeks: ordering and payment only". Allow time for testing and changes. Never give a calendar date, and never count from the client's date, such as "2 weeks before".
 Definition of done: suggest a check that both sides could see pass or fail, about work the freelancer controls. Never promise sales, customers, visitors or a search ranking.
 Style or vague words: describe something a person could see or measure. Do not mention examples or say that anything was sent.`;
 

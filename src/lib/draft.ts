@@ -21,7 +21,8 @@ export interface Draft extends Decoded {
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
 const isEvidence = (e: unknown) => e === null || (isObject(e) && typeof e.text === "string" && typeof e.start === "number" && typeof e.end === "number");
 const isPoint = (p: unknown) => isObject(p) && typeof p.id === "string" && Object.hasOwn(NAMES, String(p.kind)) && Object.hasOwn(STATUS_NAMES, String(p.status))
-  && typeof p.reading === "string" && typeof p.why === "string" && (p.added === null || typeof p.added === "string") && isEvidence(p.evidence);
+  && typeof p.reading === "string" && typeof p.why === "string" && (p.added === null || typeof p.added === "string") && isEvidence(p.evidence)
+  && [p.other, p.workedOut].every((v) => v === undefined || typeof v === "string");
 
 const isTexts = (v: unknown) => Array.isArray(v) && v.every((t) => typeof t === "string");
 const isChoices = (v: unknown) => Array.isArray(v) && v.every((c) => isObject(c) && typeof c.text === "string" && (c.because === null || typeof c.because === "string"));

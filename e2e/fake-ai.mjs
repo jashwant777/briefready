@@ -25,6 +25,13 @@ globalThis.fetch = async (url, init) => {
     ].filter((q) => q.number);
     return Response.json({ choices: [{ finish_reason: "stop", message: { content: JSON.stringify({ questions }) } }], usage: { prompt_tokens: 1, completion_tokens: 1 } });
   }
+  if (messages[1].content.includes("are you free this week")) {
+    return Response.json({ choices: [{ finish_reason: "stop", message: { content: JSON.stringify({ points: [] }) } }], usage: { prompt_tokens: 1, completion_tokens: 1 } });
+  }
+  if (messages[1].content.includes("naming ceremony")) {
+    const points = [{ kind: "deliverable", quote: "invitation cards", about: "other" }, { kind: "deadline", quote: "10 days before", about: "whole_job" }, { kind: "budget", quote: "I can spend 4k", about: "other" }];
+    return Response.json({ choices: [{ finish_reason: "stop", message: { content: JSON.stringify({ points: points.map((p) => ({ proposedLabel: "confirmed", reading: "", ...p })) }) } }], usage: { prompt_tokens: 1, completion_tokens: 1 } });
+  }
   if (messages[1].content.includes("software solution")) {
     const points = [{ kind: "deliverable", proposedLabel: "unclear", quote: "Can you develop a software solution for my business?", reading: "Software for the business" }];
     return Response.json({ choices: [{ finish_reason: "stop", message: { content: JSON.stringify({ points: points.map((p) => ({ about: "other", ...p })) }) } }], usage: { prompt_tokens: 1, completion_tokens: 1 } });
