@@ -27,7 +27,7 @@ globalThis.fetch = async (url, init) => {
   }
   if (messages[1].content.includes("software solution")) {
     const points = [{ kind: "deliverable", proposedLabel: "unclear", quote: "Can you develop a software solution for my business?", reading: "Software for the business" }];
-    return Response.json({ choices: [{ finish_reason: "stop", message: { content: JSON.stringify({ points }) } }], usage: { prompt_tokens: 1, completion_tokens: 1 } });
+    return Response.json({ choices: [{ finish_reason: "stop", message: { content: JSON.stringify({ points: points.map((p) => ({ about: "other", ...p })) }) } }], usage: { prompt_tokens: 1, completion_tokens: 1 } });
   }
-  return Response.json({ choices: [{ finish_reason: "stop", message: { content: JSON.stringify({ points: CAFE }) } }], usage: { prompt_tokens: 1, completion_tokens: 1 } });
+  return Response.json({ choices: [{ finish_reason: "stop", message: { content: JSON.stringify({ points: CAFE.map((p) => ({ about: "other", ...p })) }) } }], usage: { prompt_tokens: 1, completion_tokens: 1 } });
 };

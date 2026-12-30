@@ -38,6 +38,7 @@ Put an Adaption API key in `.env.local`. Groq works too: set `BRIEFREADY_PROVIDE
 | `src/lib/replies.ts` | Splits a whole numbered reply, such as "1b, 2a", into one answer for each question |
 | `src/lib/quote.ts` | Finds each quote in the client's message. No match means the proposal is rejected |
 | `src/lib/rules.ts` | Finds tentative words, exclusions, vague words, dates and amounts |
+| `src/lib/support.ts` | Checks that a date or a content owner quote answers the question, not only that the words are real |
 | `src/lib/label.ts` | Decides each label, and handles replies and hand edits |
 | `src/lib/score.ts` | Brief Readiness score and gate |
 | `src/lib/brief.ts` | Questions, brief text and checklist |
@@ -63,6 +64,7 @@ client message
 | A picked option is recorded as "chosen from options we suggested" | It is our wording, so it is never shown as the client's words |
 | The AI may suggest time but never a price. Budget options are the freelancer's day rate times the working days | The AI does not know anyone's prices |
 | One AI call to read, and one to suggest answers, with no tools and no chain of steps | It is cheaper, faster and easier to check |
+| A deadline or content owner is Confirmed only if the AI and the word rules agree | A real quote can still be about something else, such as the day of an event |
 | A reply waits for approval and shows before and after | Nothing agreed changes silently |
 | If the AI fails, word rules take over and the screen says so | The user can still finish by hand |
 | Drafts stay in the browser, with no database yet | Nothing needs an account. Drafts cannot be shared between devices |
@@ -72,6 +74,7 @@ client message
 - A matching quote does not prove the reading is right. A person still has to check it.
 - The vague-word list is short. It has a few Hinglish words and will miss other spellings.
 - Error rates have not been measured yet. The AI has only been tried on a few practice messages written by AI, which do not count as results. Suggested answers were tried on six of them.
+- Event dates, dates for part of the work and content owners are checked by the AI and by short word lists. Unusual wording can still get past both, or cause a question that was not needed.
 - Amounts written in words, such as "twenty thousand", are left Unclear.
 - A quote longer than 20 words must match the message word for word, apart from case, spacing and punctuation.
 - "No", "not" and "without" are read by word rules, which can misread long sentences.

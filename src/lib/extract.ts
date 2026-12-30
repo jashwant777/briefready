@@ -36,6 +36,7 @@ const replyFor = (extras: ExtraKey[]) => z.object({
     proposedLabel: z.enum(["confirmed", "unclear"]),
     quote: z.string(),
     reading: z.string(),
+    about: z.enum(["whole_job", "part", "event", "supplier", "other"]),
   })),
 });
 
@@ -56,7 +57,14 @@ ${TEMPLATES[template].extras.map((k) => `  ${k}: ${MEANING[k]}\n`).join("")}  fe
 - proposedLabel: "confirmed" if the words settle the point, "unclear" if they are vague, tentative or could be read in more than one way.
 - quote: the shortest run of words that supports the point, copied character for character from the message. Do not fix spelling, translate, join separate parts or paraphrase. For a deliverable, include who or what it is for when that follows directly.
 - reading: your plain-English interpretation in at most 10 words. Add no detail the client did not give.
+- about: what the words really say.
+  whole_job: the date or period by which all of the work is needed
+  part: a date for only some of the work, such as one item, a draft or a sample
+  event: the day something happens, such as a wedding, an opening or a start date, when the client does not say the work is needed by then
+  supplier: who will supply the content
+  other: everything else, and every kind except deadline and contentOwner
 
+Use contentOwner only when the words say that a person will supply something. How the client keeps records today is not a contentOwner.
 Include things the client says they do not want, using the kind they would otherwise have. Never list what is missing, and never guess. If nothing fits, return an empty list. Messages may be in English, Hinglish or another language; quotes always stay in the original words.`;
 
 /** One AI call. It asks only about the details that matter for this type of project. */

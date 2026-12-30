@@ -4,7 +4,7 @@ import { extract } from "@/lib/extract";
 
 // A stand-in for the AI service. It checks what we send and how we read replies, not the AI's quality.
 const fetchMock = vi.fn<typeof fetch>();
-const point = { kind: "budget", proposedLabel: "unclear", quote: "cheap", reading: "Low price" };
+const point = { kind: "budget", proposedLabel: "unclear", quote: "cheap", reading: "Low price", about: "other" };
 const good = JSON.stringify({ points: [point] });
 const reply = (content: string | null, finish_reason = "stop") =>
   Response.json({ choices: [{ finish_reason, message: { role: "assistant", content } }], usage: { prompt_tokens: 5, completion_tokens: 7 } });
@@ -33,7 +33,7 @@ it("asks Adaption for our exact JSON shape", async () => {
   const { strict, schema } = body.response_format.json_schema;
   expect(strict).toBe(true);
   expect(schema.additionalProperties).toBe(false);
-  expect(schema.properties.points.items.required).toEqual(["kind", "proposedLabel", "quote", "reading"]);
+  expect(schema.properties.points.items.required).toEqual(["kind", "proposedLabel", "quote", "reading", "about"]);
 });
 it("switches to Groq by setting alone, with Groq's own key", async () => {
   vi.stubEnv("BRIEFREADY_PROVIDER", "groq");

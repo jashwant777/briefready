@@ -34,11 +34,16 @@ export interface Point {
   added: string | null;
   /** `added` is one of our suggested options, and the client chose it. */
   picked?: boolean;
+  /** A date that seems to be for an event, or for part of the work. It changes the question. */
+  about?: "event" | "part";
   /** Why the rules chose this label. */
   why: string;
   /** Unclear only because a person has not checked it. Vague or hedged words need a real answer instead. */
   approvable: boolean;
 }
+
+/** What the AI says a date or an owner statement is about. The rules check it. */
+export type About = "whole_job" | "part" | "event" | "supplier" | "other";
 
 /** What the AI, or the rules-only fallback, is allowed to propose. */
 export interface Proposal {
@@ -46,6 +51,8 @@ export interface Proposal {
   proposedLabel: "confirmed" | "unclear";
   quote: string;
   reading: string;
+  /** Missing in the saved example and in rules-only mode. Then the rules decide alone. */
+  about?: About;
 }
 
 export interface Decoded {

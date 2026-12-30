@@ -180,7 +180,7 @@ const A_PERIOD = /\b(?:in|within)\s+(?:about\s+)?an?\s+(?:week|month)\b|^\W*an?\
 /** "15 Feb" is read by the British rules, but they take "Feb 15" to mean the year 2015. */
 const MONTH_FIRST = /\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+\d{1,2}(?:st|nd|rd|th)?\b(?!\s*[:/])/i;
 
-const DURATION = /\b(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|ek|do|teen|char)\s*(?:-|–|to)?\s*\d*\s*(?:days?|weeks?|months?|din|haft[ea]|mahin[ea])\b/i;
+export const DURATION = /\b(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|ek|do|teen|char)\s*(?:-|–|to)?\s*\d*\s*(?:days?|weeks?|months?|din|haft[ea]|mahin[ea])\b/i;
 
 const LOOSE = /\b(?:(?:next|this|coming) (?:week|month|year)|couple|few)\b/i;
 

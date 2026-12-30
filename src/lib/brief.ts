@@ -99,7 +99,8 @@ export function decisionDebt(points: Point[], template: Template = "website"): Q
       const also = point === looks[0] ? looks.slice(1) : [];
       const quotes = [point, ...also].flatMap((p) => (p.evidence?.source === "message" ? [`“${p.evidence.text}”`] : []));
       const words = quotes.length ? `You wrote ${quotes.join(" and ")}${/[.?!]”$/.test(quotes.at(-1)!) ? "" : "."} ` : "";
-      const ask = questionFor(point.kind, template);
+      const ask = point.about === "event" ? "Is that the day of the event? What date do you need the work by?"
+        : point.about === "part" ? "Is that date for only part of the work? What date do you need all of it by?" : questionFor(point.kind, template);
       return { point, also, ask: words + ask, risk: (point.kind === "contentOwner" && template !== "website" && template !== "store" ? "Work stops while everyone waits for content." : RISK[point.kind]) ?? "The builder has to guess what was meant.", weight: isField(point.kind) ? WEIGHTS[point.kind] : 0 };
     })
     .sort((a, b) => Number(a.point.status === "dontknow") - Number(b.point.status === "dontknow") || b.weight - a.weight);

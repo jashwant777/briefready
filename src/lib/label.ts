@@ -1,6 +1,7 @@
 import { locate } from "./quote";
 import { afterWithout, findVague, formatMoney, hasSecondAmount, isCircular, isEarliest, isExcluded, isHedged, isNonAnswer, isOpinion, isQuestion, mentionsUnknown, onlyVague, parseDeadline, parseMoney, saysFlexible, saysUnknown, startsWithNo } from "./rules";
 import { isField } from "./score";
+import { saysWhoSupplies, sentenceAt, supportsDeadline } from "./support";
 import { EXTRAS, missing, TEMPLATES } from "./templates";
 import { FIELDS, type Evidence, type Kind, type Point, type Proposal, type Status, type Template } from "./types";
 
@@ -35,6 +36,28 @@ function judge(kind: Kind, source: string, start: number, end: number, reading: 
   return verdict("confirmed", reading, "Stated in the client’s words.");
 }
 
+/** The quote is real. This checks that it also answers the question, and lets a person decide when the AI and the rules differ. */
+function supported(message: string, p: Proposal, point: Point, deliverable: string, now: Date): Point {
+  const e = point.evidence!;
+  // An unsure AI can still be right that a date is for an event, so those points are checked too.
+  if (point.status !== "confirmed" && !(p.kind === "deadline" && point.approvable)) return point;
+  if (p.kind === "deadline") {
+    const date = parseDeadline(e.text, now);
+    if (!date) return point;
+    const s = supportsDeadline(message, e.start + date.start, e.start + date.end, deliverable, p.about);
+    if (s.ok || (point.status !== "confirmed" && !s.about)) return point;
+    const why = s.about === "event" ? "This may be the day of an event, not the day the work is needed."
+      : s.about === "part" ? "This date may cover only part of the work." : "The words do not say that the work is needed by then.";
+    return { ...point, status: "unclear", why, approvable: s.disagree, ...(s.about && { about: s.about }) };
+  }
+  if (p.kind === "contentOwner" && saysWhoSupplies(sentenceAt(message, e.start).text) !== (p.about === undefined || p.about === "supplier")) {
+    return { ...point, status: "unclear", why: "It is not certain that these words say who provides the content.", approvable: true };
+  }
+  return point;
+}
+/** Neither the AI nor the rules think these words name a supplier, so the question stays open. */
+const namesNobody = (message: string, p: Proposal, e: Evidence) => p.kind === "contentOwner" && p.about !== "supplier" && !saysWhoSupplies(sentenceAt(message, e.start).text);
+
 function fromProposal(message: string, p: Proposal, evidence: Evidence, now: Date): Point {
   const { start, end } = evidence;
   const base = { id: isField(p.kind) ? p.kind : `${p.kind}-${start}-${end}`, evidence, added: null };
@@ -63,10 +86,12 @@ function mergeField(candidates: Point[]): Point | null {
 export function buildPoints(message: string, proposals: Proposal[], template: Template, now: Date): { points: Point[]; rejected: number } {
   let rejected = 0;
   const found: Point[] = [];
+  const deliverable = proposals.filter((p) => p.kind === "deliverable").map((p) => locate(message, p.quote)?.text ?? "").join(" and ");
   for (const p of proposals) {
     const evidence = locate(message, p.quote);
     if (!evidence) { rejected++; continue; }
-    const point = fromProposal(message, p, evidence, now);
+    if (namesNobody(message, p, evidence)) continue;
+    const point = supported(message, p, fromProposal(message, p, evidence, now), deliverable, now);
     if (isField(point.kind) || !found.some((f) => f.id === point.id)) found.push(point);
   }
 
@@ -103,6 +128,15 @@ export function buildPoints(message: string, proposals: Proposal[], template: Te
     found.push(fromProposal(message, { ...p, kind: p.kind === "deliverable" ? "feature" : "constraint" }, evidence, now));
   }
 
+  // The client's answer will replace the deadline, so an event or part date is kept as its own point.
+  // If the AI and the rules differ about what the date is for, nothing is noted as agreed.
+  for (const dated of found.filter((f) => f.kind === "deadline" && f.about && f.evidence && !f.approvable)) {
+    if (found.some((f) => !isField(f.kind) && f.evidence && f.evidence.start <= dated.evidence!.start && f.evidence.end >= dated.evidence!.end)) continue;
+    const s = sentenceAt(message, dated.evidence!.start);
+    found.push({ id: `constraint-${s.start}-${s.end}`, kind: "constraint", evidence: evidenceAt(s.start, s.end), added: null,
+      ...verdict("confirmed", dated.about === "event" ? "An event date, not the deadline" : "A date for part of the work", "Stated in the client’s words.") });
+  }
+
   const others = found.filter((f) => !isField(f.kind));
   const extras = TEMPLATES[template].extras.filter((k) => !others.some((o) => o.kind === k)).map(missing);
   const flags = vague
@@ -124,7 +158,7 @@ export function proposeAnswer(point: Point, reply: string, now: Date): Point | n
   if (!text) return null;
   const evidence: Evidence = { source: "reply", start: 0, end: text.length, text, match: "exact", reply: text };
   const v = judge(point.kind === "vague" ? "style" : point.kind, text, 0, text.length, "", now);
-  const next = { ...point, evidence, added: null, picked: undefined };
+  const next = { ...point, evidence, added: null, picked: undefined, about: undefined };
   if (saysUnknown(text) && !v.reading) {
     return { ...next, ...verdict("dontknow", "Client does not know yet", "The client says they do not know.") };
   }
@@ -138,7 +172,7 @@ export function addByHand(point: Point, typed: string, now: Date): Point {
   const text = typed.trim();
   if (!text) return { ...point, ...missing(point.kind), picked: undefined, id: point.id, why: "Cleared by you." };
   const v = judge(point.kind === "vague" ? "style" : point.kind, text, 0, text.length, "", now);
-  return { ...point, evidence: null, added: text, picked: undefined, ...v, why: v.status === "confirmed" ? "Added by you." : `Added by you. ${v.why}` };
+  return { ...point, evidence: null, added: text, picked: undefined, about: undefined, ...v, why: v.status === "confirmed" ? "Added by you." : `Added by you. ${v.why}` };
 }
 
 export const approve = (p: Point): Point => p.approvable ? { ...p, status: "confirmed", approvable: false, why: "Checked and approved by you." } : p;
@@ -146,7 +180,7 @@ export const approve = (p: Point): Point => p.approvable ? { ...p, status: "conf
 export function mark(p: Point, status: "dontknow" | "flexible"): Point {
   if (status === "flexible" && p.kind !== "deadline" && p.kind !== "budget") return p;
   const label = status === "dontknow" ? "I don’t know" : p.kind === "deadline" ? "Flexible deadline" : "Open to quotes";
-  return { ...p, status, reading: label, evidence: null, added: null, picked: undefined, approvable: false, why: "Marked by you." };
+  return { ...p, status, reading: label, evidence: null, added: null, picked: undefined, about: undefined, approvable: false, why: "Marked by you." };
 }
 
 
