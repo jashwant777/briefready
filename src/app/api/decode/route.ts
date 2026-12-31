@@ -5,7 +5,7 @@ import { compare } from "@/lib/compare";
 import { fromElsewhere, limited, senderOf } from "@/lib/guard";
 import { extract } from "@/lib/extract";
 import { buildPoints } from "@/lib/label";
-import { detectTemplate } from "@/lib/rules";
+import { detectTemplate, hasWords } from "@/lib/rules";
 import { rulesOnlyProposals } from "@/lib/rulesOnly";
 import { TEMPLATE_KEYS } from "@/lib/templates";
 import type { Decoded, Proposal } from "@/lib/types";
@@ -19,6 +19,7 @@ export async function POST(request: Request) {
   if (fromElsewhere(request)) return NextResponse.json({ error: "Please use the BriefReady page." }, { status: 403 });
   const body = Body.safeParse(await request.json().catch(() => null));
   if (!body.success) return NextResponse.json({ error: `Paste a message of 1 to ${MAX_LENGTH} characters.` }, { status: 400 });
+  if (!hasWords(body.data.message)) return NextResponse.json({ error: "There are no words to read. Paste the client’s message." }, { status: 400 });
   if (limited(senderOf(request), Date.now())) return NextResponse.json({ error: "Too many requests. Please wait a minute and try again." }, { status: 429 });
 
   const { message } = body.data;

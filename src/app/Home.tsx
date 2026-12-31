@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { briefText, checklist, checklistText, decisionDebt, GATE_NAMES, lineFor, NAMES, nothingAsked, numbersFor, questionsText, STATUS_NAMES, toAsk, type Question } from "@/lib/brief";
+import { briefText, checklist, checklistText, decisionDebt, GATE_NAMES, lineFor, NAMES, nothingAsked, numbersFor, openName, questionsText, STATUS_NAMES, toAsk, type Question } from "@/lib/brief";
 import { BAKERY_MESSAGE, BAKERY_OPTIONS, BAKERY_PROPOSALS, BAKERY_REPLIES } from "@/lib/example";
 import { DRAFT_KEY as KEY, readDraft, type Draft } from "@/lib/draft";
 import { addByHand, alsoAnswers, approve, buildPoints, changedBy, mark, proposeAnswer } from "@/lib/label";
@@ -10,6 +10,7 @@ import { pieces } from "@/lib/highlight";
 import { switchTemplate, TEMPLATE_KEYS, TEMPLATES } from "@/lib/templates";
 import { askAI, commonChoices, gaveTime, letterChoice, pick, pricedChoices } from "@/lib/options";
 import { splitReply } from "@/lib/replies";
+import { hasWords } from "@/lib/rules";
 import { FIELDS, type Choice, type Decoded, type Point, type Template } from "@/lib/types";
 
 const EXAMPLE = buildPoints(BAKERY_MESSAGE, BAKERY_PROPOSALS, "website", new Date(0)).points;
@@ -86,7 +87,7 @@ export default function Home({ provider }: { provider: string }) {
             <h2>What did the client ask for?</h2>
             <p>Paste their message. You will see what is confirmed, what is unclear, and what to ask next.</p>
             <noscript><p className="notice">Reading a message needs JavaScript. You can still read about BriefReady on this page.</p></noscript>
-            <form onSubmit={(e) => { e.preventDefault(); void decode(text.trim()); }}>
+            <form onSubmit={(e) => { e.preventDefault(); if (hasWords(text)) void decode(text.trim()); else setError("There are no words to read. Paste the client’s message."); }}>
               <label htmlFor="message">Client’s message</label>
               <textarea id="message" ref={box} rows={8} value={text} onChange={(e) => setText(e.target.value)} placeholder="Copy it from chat or email. English works best" aria-describedby="privacy message-limit" />
               <TooLong id="message-limit" text={text} max={MAX} />
@@ -332,6 +333,8 @@ const Badge = ({ point }: { point: Point }) => <span className={`badge ${point.s
 
 function PointRow({ point, open, toggle, replace, remove }: { point: Point; open: boolean; toggle: () => void; replace: (p: Point) => void; remove: () => void }) {
   const [typed, setTyped] = useState(point.added ?? "");
+  // The line with the words already says who added them.
+  const why = point.added && !point.picked ? point.why.replace(/^Added by you\.\s*/, "") : point.why;
   return (
     <li className={open ? "open" : ""}>
       <button className="point" aria-expanded={open} onClick={toggle}>
@@ -341,7 +344,7 @@ function PointRow({ point, open, toggle, replace, remove }: { point: Point; open
       </button>
       {open && (
         <div className="detail">
-          <p>{point.why}</p>
+          {why && <p>{why}</p>}
           {point.evidence && point.reading && <p><b>Our reading:</b> {point.reading}</p>}
           {point.added && <p><b>{point.picked ? "The client chose our option:" : "Added by you:"}</b> {point.added}</p>}
           <form className="row" onSubmit={(e) => { e.preventDefault(); replace(addByHand(point, typed, new Date())); }}>
@@ -540,7 +543,7 @@ function Checklist({ title, points, ticked, setTicked }: { title: string; points
         <li key={p.id}><label><input type="checkbox" checked={ticked.includes(p.id)} onChange={(e) => setTicked(e.target.checked ? [...ticked, p.id] : ticked.filter((t) => t !== p.id))} /> <span><b>{NAMES[p.kind]}:</b> {lineFor(p)}</span></label></li>
       ))}</ul>
       {terms.length > 0 && <><h3>Agreed terms</h3><ul>{terms.map((p) => <li key={p.id}><b>{NAMES[p.kind]}:</b> {lineFor(p)}</li>)}</ul></>}
-      {open.length > 0 && <><h3>To be confirmed first</h3><ul>{open.map((p) => <li key={p.id}><b>{NAMES[p.kind]}</b> ({STATUS_NAMES[p.status]})</li>)}</ul></>}
+      {open.length > 0 && <><h3>To be confirmed first</h3><ul>{open.map((p) => <li key={p.id}><b>{openName(p)}</b> ({STATUS_NAMES[p.status]})</li>)}</ul></>}
     </>
   );
 }

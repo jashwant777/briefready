@@ -1,6 +1,9 @@
 import * as chrono from "chrono-node";
 import type { Kind, Template } from "./types";
 
+/** One letter, or only numbers and symbols, cannot be a request. Two letters are enough, because short messages can be real. */
+export const hasWords = (message: string) => (message.match(/\p{L}/gu) ?? []).length >= 2;
+
 const HEDGE = /\b(maybe|may be|probably|perhaps|possibly|if|might|may (?:need|want|add)|not sure|unsure|thinking (?:of|about)|ideally|shayad)\b/i;
 // "I don't want to spend too much" is a limit, not something refused.
 const NEGATION_BEFORE = /\b(?:do(?:es)?\s?n['’]?t (?:need|want)|do(?:es)? not (?:need|want)|wo\s?n['’]?t (?:need|want)|will not (?:need|want)|do(?:\s?n['’]?t| not) (?:add|include|put|make)|no need (?:for|of|to have)|not looking for)\b(?!\s+to\s+(?:spend|pay|waste|overpay|overspend|lose|miss|wait|worry|delay|rush|compromise))/i;

@@ -152,22 +152,24 @@ export function briefText(title: string, points: Point[]): string {
 }
 
 const TERMS: Kind[] = ["deadline", "budget", "definitionOfDone", "contentOwner"];
-/** Things to deliver can be ticked off. A deadline or a budget is a term, not a task. */
+/** Things to deliver can be ticked off. A deadline or a budget is a term, not a task. Every open point in the brief is open here too. */
 export const checklist = (points: Point[]) => {
-  const items = points.filter((p) => p.kind !== "exclusion" && !(p.kind === "vague" && !settled(p)) && !(p.kind === "style" && !settled(p)));
+  const agreed = points.filter((p) => settled(p) && p.kind !== "exclusion");
   return {
-    deliver: items.filter((p) => settled(p) && !TERMS.includes(p.kind)),
-    terms: items.filter((p) => settled(p) && TERMS.includes(p.kind)),
-    open: items.filter((p) => !settled(p)),
+    deliver: agreed.filter((p) => !TERMS.includes(p.kind)),
+    terms: agreed.filter((p) => TERMS.includes(p.kind)),
+    open: points.filter((p) => !settled(p)),
   };
 };
+/** Names an open point. A vague word or a refusal means nothing without the client's words. */
+export const openName = (p: Point) => NAMES[p.kind] + ((p.kind === "vague" || p.kind === "exclusion") && p.evidence ? ` “${p.evidence.text}”` : "");
 export function checklistText(title: string, points: Point[], ticked: string[]): string {
   const { deliver, terms, open } = checklist(points);
   const list = (heading: string, rows: string[]) => (rows.length ? [`\n${heading}`, ...rows] : []);
   return [`${title.trim() || "Project"}: checklist`,
     ...list("To deliver", deliver.map((p) => `[${ticked.includes(p.id) ? "x" : " "}] ${NAMES[p.kind]}: ${lineFor(p)}`)),
     ...list("Agreed terms", terms.map((p) => `- ${NAMES[p.kind]}: ${lineFor(p)}`)),
-    ...list("To be confirmed first", open.map((p) => `- ${NAMES[p.kind]}`))].join("\n");
+    ...list("To be confirmed first", open.map((p) => `- ${openName(p)}`))].join("\n");
 }
 
 const VERBS: Record<string, string> = { has: "have", is: "are", does: "do" };
