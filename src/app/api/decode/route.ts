@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { AIError } from "@/lib/ai";
+import { compare } from "@/lib/compare";
 import { fromElsewhere, limited, senderOf } from "@/lib/guard";
 import { extract } from "@/lib/extract";
 import { buildPoints } from "@/lib/label";
@@ -23,11 +24,13 @@ export async function POST(request: Request) {
   const { message } = body.data;
   const template = body.data.template ?? detectTemplate(message);
   let proposals: Proposal[];
+  let second: Proposal[] | undefined;
   let mode: Decoded["mode"] = "ai";
   let notice: string | null = null;
   try {
     const result = await extract(message, template);
     proposals = result.proposals.slice(0, MAX_POINTS);
+    second = result.second?.slice(0, MAX_POINTS);
     // Counts only. The client's text is never logged.
     console.info(JSON.stringify({ event: "decoded", provider: result.provider, template, ...result.usage, points: proposals.length }));
   } catch (error) {
@@ -36,5 +39,12 @@ export async function POST(request: Request) {
     mode = "rules";
     notice = "AI extraction is unavailable, so only the word rules were used. They find dates, amounts and vague words but will miss other points. Please complete the brief by hand.";
   }
-  return NextResponse.json({ mode, notice, template, ...buildPoints(message, proposals, template, new Date()) } satisfies Decoded);
+  const now = new Date();
+  const built = buildPoints(message, proposals, template, now);
+  if (second) {
+    const { points, differed } = compare(built.points, buildPoints(message, second, template, now).points);
+    built.points = points;
+    console.info(JSON.stringify({ event: "compared", differed }));
+  }
+  return NextResponse.json({ mode, notice, template, ...built } satisfies Decoded);
 }

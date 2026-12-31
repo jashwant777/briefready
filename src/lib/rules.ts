@@ -92,6 +92,16 @@ export const isEarliest = (before: string) => /\b(?:not? (?:before|earlier than|
 /** "When I am happy" is how payment arguments start: two people can disagree about it. */
 export const isOpinion = (words: string) => /\b(?:happy|satisfied|(?:i|we|client) (?:really )?(?:likes?|loves?)|looks? (?:good|nice|great|right|perfect|ok(?:ay)?)|feels? (?:good|right)|good enough|perfect|pasand|accha lage)\b/i.test(words);
 
+const CHECKABLE = /\b(?:when|once|after|if|until|by|works?|working|live|launch\w*|deliver\w*|pass(?:es)?|open(?:s)?)\b|\d/i;
+/** "Customers can decide a date" is something the product does. */
+const USERS_DECIDE = /\b(?:customers?|users?|visitors?|students?|people|patients?|buyers?|guests?|members?|parents)\b.*\bdecide/is;
+const DECIDES = /^\W*(?:(?:when|once|after)\s+)?(?:[\p{L}\p{M}.’']+\s+){1,4}?(?:(?:will|can|should|shall|to|only|would)\s+){0,3}(?:decides?|(?:takes?|makes?|have|has|gets?) the (?:final|last) (?:call|decision|say|word))\b(.*)$/isu;
+/** "My wife will decide" names a person, not something that both sides can check. */
+export function onlyNamesDecider(words: string): boolean {
+  const m = DECIDES.exec(words);
+  return m !== null && !USERS_DECIDE.test(words) && !CHECKABLE.test(m[1]!);
+}
+
 /** "When it is finished" repeats the question. */
 export const isCircular = (words: string) => /^\W*(?:(?:when|once|after|jab)\s+)?(?:(?:i|we|you)\s+(?:say|think|feel)\s+)?(?:it|its|it['’]s|the (?:work|project|job)|everything|all(?: work)?|sab)?\s*(?:is\s+|are\s+|ho\s+)?(?:all\s+)?(?:finished|done|completed?|ready|over|jaye)\W*$/i.test(words);
 

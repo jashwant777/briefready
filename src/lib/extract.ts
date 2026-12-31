@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { askForJson } from "./ai";
+import { askTwice } from "./ai";
 import { TEMPLATES } from "./templates";
 import type { ExtraKey, Proposal, Template } from "./types";
 
@@ -67,11 +67,11 @@ ${TEMPLATES[template].extras.map((k) => `  ${k}: ${MEANING[k]}\n`).join("")}  fe
 Use contentOwner only when the words say that a person will supply something. How the client keeps records today is not a contentOwner.
 Include things the client says they do not want, using the kind they would otherwise have. Never list what is missing, and never guess. If nothing fits, return an empty list. Messages may be in English, Hinglish or another language; quotes always stay in the original words.`;
 
-/** One AI call. It asks only about the details that matter for this type of project. */
-export async function extract(message: string, template: Template = "website"): Promise<{ proposals: Proposal[]; provider: string; usage: { input: number; output: number } }> {
-  const { data, usage, provider } = await askForJson(replyFor(TEMPLATES[template].extras), [
+/** One AI call, or one to each service when the second reader is on. It asks only about the details that matter for this type of project. */
+export async function extract(message: string, template: Template = "website"): Promise<{ proposals: Proposal[]; /** Only when another AI read the message too. */ second?: Proposal[]; provider: string; usage: { input: number; output: number } }> {
+  const { data, second, usage, provider } = await askTwice(replyFor(TEMPLATES[template].extras), [
     { role: "system", content: systemFor(template) },
     { role: "user", content: `<client_message>\n${message}\n</client_message>` },
   ], 0);
-  return { proposals: data.points, usage, provider };
+  return { proposals: data.points, ...(second && { second: second.points }), usage, provider };
 }

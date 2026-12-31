@@ -62,7 +62,12 @@ export function coversPart(message: string, start: number, deliverable: string):
 }
 
 const ABOUT_BUDGET = /\b(?:budget|spend|afford|max(?:imum)?)\b/i;
+/** "Actually can do 8k", "we can go to 25k". "Customers can pay 5k" is about someone else. */
+const CAN_PAY = /(?:^\W*|\b(?:i|we|actually|also|maybe)\s+)(?:can|could)\s+(?:also\s+)?(?:do|go|pay|give|stretch|manage)\b/i;
 const OTHER_MONEY = /\b(?:sell(?:s|ing)?|pric(?:e|es|ed|ing)|products?|items?|orders?|customers?|fees?|each|advance|up ?front|half|deposit|salary|rent|turnover|revenue|currently|already|paid|discount|free|shipping|delivery|ads?|ad spend|hosting|domain|printing)\b/i;
+const OTHERS_PRICE = /\b(?:another|other|previous|last|old|earlier|different)\s+(?:developer|designer|freelancer|agenc|vendor|compan|editor|photographer|writer|guy|person|people)|\bfriend\b.*\b(?:got|paid|charged|done)\b/i;
+/** "Another developer quoted 35k" is someone else's price. "My budget is 5k, same as the last designer" is the client's own. */
+export const isOthersPrice = (clause: string) => OTHERS_PRICE.test(clause) && !ABOUT_BUDGET.test(clause) && !CAN_PAY.test(clause);
 /** A second amount that disagrees with the budget, such as "my partner says max 20k". Returns the client's own words. */
 export function otherBudget(message: string, start: number, end: number): string | null {
   const main = parseMoney(message.slice(start, end), true);
@@ -81,7 +86,7 @@ export function otherBudget(message: string, start: number, end: number): string
     const clause = message.slice(clauseStart, until + tail.length);
     if (OTHER_MONEY.test(message.slice(clauseStart, s.end).split(",")[0]!) || Math.max(m.high, main.high) > 10 * Math.min(m.low, main.low)) continue;
     // "30k, up to 35k" is a range. "30k, max 20k" is a disagreement.
-    if (limit === "most" ? m.high < main.low : limit === "least" ? m.low > main.high : ABOUT_BUDGET.test(clause)) return s.start >= end || s.end <= start ? s.text : clause;
+    if (limit === "most" ? m.high < main.low : limit === "least" ? m.low > main.high : ABOUT_BUDGET.test(clause) || CAN_PAY.test(clause)) return s.start >= end || s.end <= start ? s.text : clause;
   }
   return null;
 }
@@ -110,12 +115,20 @@ export const neededIn = (reply: string, deliverable: string, now: Date) => claus
 });
 
 const PERSON = /\b(?:i|we|you|he|she|they|us|me|my|our|your|client|freelancer|hum|main|mai|aap|tum|please|pls|kindly)\b|['’]ll\b/iu;
-const SUPPLY = /\b(?:sen[dt](?:ing)?|email(?:ing)?|mail(?:ing)?|shar(?:e|es|ing)|provid(?:e|es|ed|ing)|giv(?:e|es|ing)|bring(?:ing)?|writ(?:e|es|ing)|suppl(?:y|ies)|upload(?:ing)?|hand over|arrange|(?:take|click|shoot)(?= (?:the |all |some )?(?:photos?|pictures?|videos?))|from (?:your|our|my) (?:side|end)|(?:come|comes) from (?:us|me|you)|bhej\w*|denge|d(?:un|ung)[ai]|dung[ai]|dena|likh\w*)\b/iu;
+const SUPPLY = /\b(?:sen[dt](?:ing)?|email(?:ing)?|mail(?:ing)?|shar(?:e|es|ing)|provid(?:e|es|ed|ing)|giv(?:e|es|ing)|bring(?:ing)?|writ(?:e|es|ing)|suppl(?:y|ies)|upload(?:ing)?|hand over|arrange|(?:take|click|shoot)(?= (?:the |all |some )?(?:photos?|pictures?|pics?|videos?))|from (?:your|our|my) (?:side|end)|(?:come|comes) from (?:us|me|you)|bhej\w*|denge|d(?:un|ung)[ai]|dung[ai]|dena|likh\w*)\b/iu;
 const CONTENT = /\b(?:photos?|pictures?|pics?|images?|videos?|footage|clips?|music|songs?|gaan[ae]|text|content|copy|captions?|logos?|names?|lists?|data|files?|details|info(?:rmation)?|material|documents?|records?|samples?|pieces|products?|menu|scripts?|questions?|access|write-?ups?|facts|everything)\b/iu;
 const SOMEONE_ELSE = /\b(?:customers?|users?|visitors?|students?|people|patients?|buyers?)\s+(?:will |can |should |to )?\w+/iu;
 
 /** Content owner needs a person, a supplying word and something to supply. "Salary is done in Excel" has none of them. */
 export const saysWhoSupplies = (words: string) => PERSON.test(words) && SUPPLY.test(words) && CONTENT.test(words) && !SOMEONE_ELSE.test(words);
+
+/** In "tamil song, 10 photos I will give", only the second part says who supplies something. */
+export function quoteSupplies(message: string, start: number, end: number): boolean {
+  const s = sentenceAt(message, start);
+  const from = Math.max(s.start, message.lastIndexOf(",", start) + 1);
+  const comma = message.indexOf(",", end);
+  return SUPPLY.test(message.slice(from, Math.max(end, comma < 0 ? s.end : Math.min(comma, s.end))));
+}
 
 export interface Support { ok: boolean; /** What the words seem to be about instead. */ about?: "event" | "part"; /** The AI and the rules read it differently, so a person may decide. */ disagree: boolean }
 

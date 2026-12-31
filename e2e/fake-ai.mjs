@@ -9,6 +9,11 @@ const CAFE = [
   { kind: "deadline", proposedLabel: "unclear", quote: "this week", reading: "Within the week" },
 ];
 globalThis.fetch = async (url, init) => {
+  // The second reader misses the deliverable, so the two readings differ.
+  if (String(url).includes("api.groq.com")) {
+    const points = CAFE.filter((p) => p.kind !== "deliverable").map((p) => ({ about: "other", ...p }));
+    return Response.json({ choices: [{ finish_reason: "stop", message: { content: JSON.stringify({ points }) } }], usage: { prompt_tokens: 1, completion_tokens: 1 } });
+  }
   if (!String(url).includes("adaptionlabs.ai")) return real(url, init);
   if (JSON.parse(init.body).messages[1].content.includes("BREAK")) return new Response("down", { status: 401 });
   const { messages } = JSON.parse(init.body);

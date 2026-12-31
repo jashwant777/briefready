@@ -1,8 +1,8 @@
 import { locate } from "./quote";
-import { afterWithout, countsBack, explainsVague, findVague, formatMoney, hasSecondAmount, isCircular, isEarliest, isExcluded, isHedged, isNonAnswer, isOpinion, isQuestion, mentionsUnknown, onlyVague, parseDeadline, parseMoney, saysFlexible, saysUnknown, startsWithNo, underUnknown } from "./rules";
+import { afterWithout, countsBack, explainsVague, findVague, formatMoney, hasSecondAmount, isCircular, isEarliest, isExcluded, isHedged, isNonAnswer, isOpinion, isQuestion, mentionsUnknown, onlyNamesDecider, onlyVague, parseDeadline, parseMoney, saysFlexible, saysUnknown, startsWithNo, underUnknown } from "./rules";
 import { isField } from "./score";
 import { clauseAt, deniesFlexible, plainDeadline, requestIn, saidOf, unknownAbout } from "./stated";
-import { budgetIn, neededIn, otherBudget, saysWhoSupplies, sentenceAt, supportsDeadline } from "./support";
+import { budgetIn, isOthersPrice, neededIn, otherBudget, quoteSupplies, saysWhoSupplies, sentenceAt, supportsDeadline } from "./support";
 import { EXTRAS, missing, TEMPLATES } from "./templates";
 import { FIELDS, type Evidence, type Kind, type Point, type Proposal, type Status, type Template } from "./types";
 
@@ -29,6 +29,7 @@ function judge(kind: Kind, source: string, start: number, end: number, reading: 
   if (date?.dated && isEarliest(source.slice(0, start + date.start))) return verdict("unclear", "", "This is the earliest date, not the date it is needed by.");
   if (date?.other) return verdict("unclear", "", `Two dates are stated, and “${date.other}” does not match the other one. Ask which is right.`);
   if (amount && hasSecondAmount(words, amount)) return verdict("unclear", "", "More than one amount is stated. Ask for the total.");
+  if (amount && isOthersPrice(clauseAt(source, start + amount.start))) return verdict("unclear", "", "This is someone else’s price, not what the client will pay.");
   if (value) return verdict("confirmed", value, timing ? "A date or period is stated." : "An amount is stated.");
   if ((timing || money) && saysFlexible(words, kind)) {
     return verdict("flexible", timing ? "Flexible deadline" : "Open to quotes", "Deliberately left flexible.");
@@ -37,6 +38,7 @@ function judge(kind: Kind, source: string, start: number, end: number, reading: 
   if (money) return verdict("unclear", reading, "No amount or range is stated.");
   if (kind === "definitionOfDone" && isCircular(words)) return verdict("unclear", reading, "This does not say how anyone can tell. Ask what must work or be delivered.");
   if (kind === "definitionOfDone" && isOpinion(words)) return verdict("unclear", reading, "This is an opinion, so nobody can check it. Ask what must work or be delivered.");
+  if (kind === "definitionOfDone" && onlyNamesDecider(words)) return verdict("unclear", reading, "This says who decides, not how anyone can tell. Ask what must work or be delivered.");
   if (kind === "deliverable" ? onlyVague(words) : findVague(words).length > 0) return verdict("unclear", reading, VAGUE_WORD);
   return verdict("confirmed", reading, "Stated in the client’s words.");
 }
@@ -56,7 +58,7 @@ function supported(message: string, p: Proposal, point: Point, deliverable: stri
       : s.about === "part" ? "This date may cover only part of the work." : "The words do not say that the work is needed by then.";
     return { ...point, status: "unclear", why, approvable: s.disagree, ...(s.about && { about: s.about }) };
   }
-  if (p.kind === "contentOwner" && saysWhoSupplies(sentenceAt(message, e.start).text) !== (p.about === undefined || p.about === "supplier")) {
+  if (p.kind === "contentOwner" && (saysWhoSupplies(sentenceAt(message, e.start).text) !== (p.about === undefined || p.about === "supplier") || !quoteSupplies(message, e.start, e.end))) {
     return { ...point, status: "unclear", why: "It is not certain that these words say who provides the content.", approvable: true };
   }
   return point;

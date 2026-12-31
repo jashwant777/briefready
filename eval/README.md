@@ -18,6 +18,7 @@ Copy the shape of `practice.json`. Rules for labels:
 npm run eval tuning -- --check     checks the labels, free
 npm run eval tuning                runs the test, uses AI credit
 npm run eval held-back             run this once, at the end
+npm run eval held-back -- --two    compares one AI with two on the same readings, needs both keys
 ```
 
 Each run compares BriefReady with a plain prompt on the same model and saves `results-<set>-<model>.md`, including every mistake. Calls are spaced out to stay under the free plan's limit, so 20 requests take about 2 minutes.

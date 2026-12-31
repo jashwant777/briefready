@@ -20,6 +20,8 @@ npm run dev
 
 Put an Adaption API key in `.env.local`. Groq works too: set `BRIEFREADY_PROVIDER=groq` and add a Groq key. Without one the app runs in rules-only mode and says so on screen.
 
+With both keys, Groq is only a backup. Setting `BRIEFREADY_SECOND_READER=on` sends every message to both services. Where they differ on one of the five key decisions, the point becomes Unclear and a person decides. It is off by default. The free Groq plan allows 100 requests a day, so the last 5 are kept for outages.
+
 | Command | What it does |
 | --- | --- |
 | `npm test` | Tests the quote checks, wording rules, score, gate and API route |
@@ -43,6 +45,7 @@ Put an Adaption API key in `.env.local`. Groq works too: set `BRIEFREADY_PROVIDE
 | `src/lib/support.ts` | Checks that a date or a content owner quote answers the question, not only that the words are real |
 | `src/lib/stated.ts` | Finds things said outright, such as "the deadline is flexible", "I don't know the budget" or "I need a website in 7 days" |
 | `src/lib/label.ts` | Decides each label, and handles replies and hand edits |
+| `src/lib/compare.ts` | Compares two AI readings when the second reader is on. It can only turn a settled point into a question |
 | `src/lib/score.ts` | Brief Readiness score and gate |
 | `src/lib/brief.ts` | Questions, brief text and checklist |
 | `src/app/` | Screens and the two API routes |

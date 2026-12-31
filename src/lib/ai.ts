@@ -23,9 +23,26 @@ export function aiSettings() {
 }
 type Service = ReturnType<typeof aiSettings>["backup"];
 
+/** Requests each service last said were left today. Kept in memory, so each server copy only knows what it was told. */
+const left = new Map<string, { requests: number; at: number }>();
+/** The last few requests are kept for a real outage. */
+const KEEP = 5;
+const BELIEVE = 15 * 60_000;
+const nearlyUsedUp = (url: string) => {
+  const last = left.get(url);
+  return last !== undefined && last.requests < KEEP && Date.now() - last.at < BELIEVE;
+};
+
+/** Off unless BRIEFREADY_SECOND_READER is "on" and both services have a key. */
+const secondReader = (): Service | null => {
+  const { apiKey, backup } = aiSettings();
+  return process.env.BRIEFREADY_SECOND_READER === "on" && apiKey && backup.apiKey ? backup : null;
+};
+
 /** Names every service that may receive the message, for the notice beside the text box. */
 export function whoReads(): string {
   const { name, backup } = aiSettings();
+  if (secondReader()) return `${name} and ${backup.name}`;
   return backup.apiKey ? `${name}, or by ${backup.name} if ${name} is unavailable,` : name;
 }
 
@@ -45,6 +62,8 @@ async function send(url: string, init: RequestInit, attempts: number): Promise<u
     let wait = 500;
     try {
       const res = await fetch(url, { ...init, signal: AbortSignal.timeout(TIMEOUT) });
+      const requests = res.headers.get("x-ratelimit-remaining-requests");
+      if (requests && Number.isFinite(Number(requests))) left.set(url, { requests: Number(requests), at: Date.now() });
       if (res.ok) return await res.json();
       failure = `HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`;
       if (res.status !== 429 && res.status < 500) throw new AIError(failure);
@@ -70,6 +89,36 @@ export async function askForJson<T extends z.ZodType>(shape: T, messages: Messag
     console.error(JSON.stringify({ event: "using_backup", provider: main.backup.name, reason: e instanceof AIError ? e.message : "unknown" }));
     return askOne(main.backup, shape, messages, 1, temperature);
   }
+}
+
+/** How long a finished first reading waits for the second one. */
+const EXTRA_WAIT = 2_000;
+const after = (ms: number) => new Promise<null>((r) => setTimeout(r, ms, null));
+
+/**
+ * Asks both services at the same time when the second reader is on. Otherwise this is askForJson and nothing else.
+ * The second answer is a check, so it is never retried and its failure is never an error.
+ */
+export async function askTwice<T extends z.ZodType>(shape: T, messages: Messages, temperature?: number): Promise<Answer<z.infer<T>> & { second: z.infer<T> | null }> {
+  const other = secondReader();
+  if (!other || nearlyUsedUp(other.url)) return { ...await askForJson(shape, messages, temperature), second: null };
+  const extra = askOne(other, shape, messages, 1, temperature).catch((e) => {
+    console.error(JSON.stringify({ event: "no_second_reading", provider: other.name, reason: e instanceof AIError ? e.message : "unknown" }));
+    return null;
+  });
+  // When the main service has taken as long as one full try, a finished second reading is used instead of waiting for a retry.
+  const instead = after(TIMEOUT).then(() => extra).then((a) => a ?? new Promise<never>(() => {}));
+  let first: Answer<z.infer<T>>;
+  try { first = await Promise.race([askOne(aiSettings(), shape, messages, 2, temperature), instead]); } catch (e) {
+    const saved = await extra;
+    if (!saved) throw e;
+    console.error(JSON.stringify({ event: "using_backup", provider: other.name, reason: e instanceof AIError ? e.message : "unknown" }));
+    return { ...saved, second: null };
+  }
+  // One reading cannot check itself.
+  if (first.provider === other.name) return { ...first, second: null };
+  const checked = await Promise.race([extra, after(EXTRA_WAIT)]);
+  return { ...first, second: checked && checked.data };
 }
 
 /** Asks for JSON in a fixed shape and checks it. */
