@@ -92,6 +92,17 @@ const PUT_OFF = /\b(?:(?:i|we)(?:['’]?ll| will)|let me) (?:check|think|see|ask
 
 /** "Not before 5 March" gives the earliest day, not the day the work is needed. */
 export const isEarliest = (before: string) => /\b(?:not? (?:before|earlier than|sooner than)|(?:only )?after|starting(?: from)?|start(?:s|ing)? on|from)\s+(?:the\s+)?$/i.test(before);
+// Only small words may stand between the refusal and the value, so "can't pay more than 20k" stays a limit.
+const CANNOT = "(?:(?:ca|wo|do|could)n['’]?t|cannot|can not|could not|will not|do not|(?:not |un)able to)";
+const REFUSED_VALUE_BEFORE = new RegExp(`(?:(?<!why )\\bnot|\\b${CANNOT}(?:[ \\t]+(?:pay|afford|spend|give|have|manage|accept|do|be|wait))?)(?:[ \\t]+(?:it|the|a|that|this|you|for|at|in|on|by|till|until|even))*[ \\t]+$`, "i");
+const REFUSED_VALUE_AFTER = new RegExp("^[ \\t]*(?:(?:is|was|are|would be|will be|seems|sounds|looks|['’]s)[ \\t]+)?(?:(?:a bit|a little|way|far|just|really|much|simply)[ \\t]+)*(?:"
+  + "too (?:much|high|expensive|costly|low|little|early|soon|late|long|short|tight)|not (?:be )?(?:possible|enough|feasible|doable|affordable|acceptable|workable)(?![ \\t]+to[ \\t]+(?:exceed|extend|cross|go|increase|raise|move|change|shift|delay|push|postpone))|impossible|out of (?:my|our) (?:budget|range|reach)"
+  + `|(?:${CANNOT}|does(?:n['’]?t| not))[ \\t]+(?:work|be (?:possible|enough))|(?:nahi|nahin|nhi)\\b)`, "i");
+/** "Later than 20 January is too late" turns down what lies past the value, not the value. */
+const PAST_VALUE = /\b(?:than|after|above|over|beyond|past)[ \t]+$/i;
+/** "I can't pay 20k" and "20 January is too early" name a value only to turn it down. */
+export const isRefusedValue = (text: string, start: number, end: number) => REFUSED_VALUE_BEFORE.test(text.slice(0, start)) || (REFUSED_VALUE_AFTER.test(text.slice(end)) && !PAST_VALUE.test(text.slice(0, start)));
+
 /** "When I am happy" is how payment arguments start: two people can disagree about it. */
 export const isOpinion = (words: string) => /\b(?:happy|satisfied|(?:i|we|client) (?:really )?(?:likes?|loves?)|looks? (?:good|nice|great|right|perfect|ok(?:ay)?)|feels? (?:good|right)|good enough|perfect|pasand|accha lage)\b/i.test(words);
 
@@ -118,6 +129,23 @@ export function isNonAnswer(reply: string, kind: Kind): boolean {
   const letter = /^\W*(?:\d{1,2}\W*)?(?:option\s+)?[a-z]\W*$/i.test(t) && !(kind === "budget" && /^\W*\d+\s*[kl]\W*$/i.test(t));
   if (/\?\W*$/.test(t) || ACKNOWLEDGED.test(t) || letter || LETTER_AND_MORE.test(t) || PUT_OFF.test(t)) return true;
   return YES_NO.test(t) && kind !== "hosting" && kind !== "accounts" && kind !== "exclusion";
+}
+
+// Each of these must be the whole reply, so "I will send photos later" and "Nothing is broken on mobile" stay answers.
+const whole = (words: string) => new RegExp(`^[^\\p{L}\\p{N}]*(?:${words})[^\\p{L}\\p{N}]*$`, "iu");
+const WHEN = "(?:[ ,]+(?:later|soon|now|today|tonight|tomorrow|next week|please|once|back|on (?:call|phone|whatsapp)))*";
+const PUTS_OFF = whole(`(?:(?:(?:i|we)(?:['’]?ll| will|)|will|let me) )?(?:tell|inform|confirm|decide|let)(?: (?:you|u))?(?: know)?${WHEN}|(?:please |pls |just )?call (?:me|us)${WHEN}|let(?:['’]?s| us) (?:talk|discuss|speak)${WHEN}|as (?:we )?discussed`);
+const BLANK = whole("skip(?: (?:this|it))?|n[./]?a|nothing|none|nil|nobody|no[ -]?one|same|today|tomorrow|soon|next (?:week|month)");
+const LEFT_TO_YOU = whole("up to you|whatever|anything|you decide|your choice|as you (?:like|wish)");
+/** "Skip", "will tell later" and "😊" are replies, but they say nothing that both sides could agree on. */
+export function saysNothing(reply: string, kind: Kind): boolean {
+  if (PUTS_OFF.test(reply)) return true;
+  // "👍" can mean yes, so it counts only where "yes" does.
+  if (!/[\p{L}\p{N}]/u.test(reply)) return kind !== "hosting" && kind !== "accounts" && kind !== "exclusion";
+  // For a smaller question, "none" and "skip" can be real answers.
+  if (kind !== "deliverable" && kind !== "definitionOfDone" && kind !== "contentOwner") return false;
+  // "Up to you" does say who provides the content.
+  return BLANK.test(reply) || (kind !== "contentOwner" && LEFT_TO_YOU.test(reply));
 }
 
 /** "Without a cart" refuses a cart, but "no prices without login" asks for one. Code cannot tell, so the client is asked. */
@@ -177,10 +205,20 @@ function scale(unit: string | undefined): number {
   return /^l/i.test(unit) ? 100_000 : 10_000_000;
 }
 
+// "70000-80000" is a range, so a number in two halves is a phone number only after +91, 0 or words such as "call me on".
+const PHONE = new RegExp([
+  "(?<![\\d,.])(?:(?:\\+|00)?91[ -]?|0)?(?!\\d+0{5}(?!\\d))[6-9]\\d{9}(?![\\d,]|\\.\\d)",
+  "(?<![\\d,.])(?:(?:\\+|00)91[ -]?|0)[6-9]\\d{4}[ -]\\d{5}(?![\\d,])",
+  "(?<=\\b(?:call|phone|mobile|whats ?app|contact|ping|ring)(?: (?:me|us|number|no\\.?))?(?: (?:on|at|is))?[ :]+)[6-9]\\d{4}[ -]\\d{5}(?![\\d,])",
+  "(?<![\\d,.-])\\d{3}-\\d{3}-\\d{4}(?![\\d,-])",
+].join("|"), "gi");
+
 /** The same text always gives the same value. Bare numbers count only when we know the topic is money. */
 export function parseMoney(text: string, topicIsMoney = false): (Money & { start: number; end: number }) | null {
+  const phones = [...text.matchAll(PHONE)];
   for (const m of text.matchAll(MONEY)) {
     const [whole, symbol, a, unitA, b, unitB, word] = m;
+    if (!symbol && !unitA && !unitB && !word && phones.some((p) => p.index < m.index + whole.trimEnd().length && m.index + whole.length - whole.trimStart().length < p.index + p[0].length)) continue;
     if (!symbol && !unitA && !unitB && !word && !(topicIsMoney && a!.replace(/\D/g, "").length >= 3)) continue;
     const per = /^\s*(?:\/\s*|(?:per|a|each|every)\s+)(hour|day|week|month|year|post|video|reel|page|word|photo|article)\b/i.exec(text.slice(m.index + whole.length))?.[1]?.toLowerCase();
     // "300 product photos" is a quantity, not a price.

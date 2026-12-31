@@ -1,5 +1,5 @@
 import { locate } from "./quote";
-import { afterWithout, countsBack, explainsVague, findVague, formatMoney, hasSecondAmount, isCircular, isEarliest, isExcluded, isHedged, isNonAnswer, isOpinion, isQuestion, mentionsUnknown, onlyNamesDecider, onlyVague, parseDeadline, parseMoney, saysFlexible, saysUnknown, startsWithNo, underUnknown } from "./rules";
+import { afterWithout, countsBack, explainsVague, findVague, formatMoney, hasSecondAmount, isCircular, isEarliest, isExcluded, isHedged, isNonAnswer, isOpinion, isQuestion, isRefusedValue, mentionsUnknown, onlyNamesDecider, onlyVague, parseDeadline, parseMoney, saysFlexible, saysNothing, saysUnknown, startsWithNo, underUnknown } from "./rules";
 import { isField } from "./score";
 import { clauseAt, deniesFlexible, plainDeadline, requestIn, saidOf, unknownAbout } from "./stated";
 import { budgetIn, isOthersPrice, neededIn, otherBudget, quoteSupplies, saysWhoSupplies, sentenceAt, supportsDeadline } from "./support";
@@ -30,6 +30,8 @@ function judge(kind: Kind, source: string, start: number, end: number, reading: 
   if (date?.other) return verdict("unclear", "", `Two dates are stated, and “${date.other}” does not match the other one. Ask which is right.`);
   if (amount && hasSecondAmount(words, amount)) return verdict("unclear", "", "More than one amount is stated. Ask for the total.");
   if (amount && isOthersPrice(clauseAt(source, start + amount.start))) return verdict("unclear", "", "This is someone else’s price, not what the client will pay.");
+  const at = date ?? amount;
+  if (at && isRefusedValue(source, start + at.start, start + at.end)) return verdict("unclear", "", timing ? "The client is turning this date down, not agreeing to it." : "The client is turning this amount down, not agreeing to it.");
   if (value) return verdict("confirmed", value, timing ? "A date or period is stated." : "An amount is stated.");
   if ((timing || money) && saysFlexible(words, kind)) {
     return verdict("flexible", timing ? "Flexible deadline" : "Open to quotes", "Deliberately left flexible.");
@@ -228,7 +230,7 @@ export function proposeAnswer(point: Point, reply: string, now: Date): Point | n
   if (saysUnknown(text) && !v.reading) {
     return { ...next, ...verdict("dontknow", "Client does not know yet", "The client says they do not know.") };
   }
-  if (isNonAnswer(text, point.kind)) return { ...next, ...verdict("unclear", v.reading, "This does not answer the question. Ask again.") };
+  if (isNonAnswer(text, point.kind) || saysNothing(text, point.kind)) return { ...next, ...verdict("unclear", v.reading, "This does not answer the question. Ask again.") };
   if (v.status === "confirmed" && mentionsUnknown(text)) return { ...next, ...v, status: "unclear", why: "Part of this answer is “I don’t know”. Please check.", approvable: true };
   return { ...next, ...v, why: v.status === "confirmed" ? "Stated in the client’s reply." : v.why };
 }
