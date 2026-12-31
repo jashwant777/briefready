@@ -83,7 +83,7 @@ client message
 
 - A matching quote does not prove the reading is right. A person still has to check it.
 - The vague-word list is short. It has a few Hinglish words and will miss other spellings.
-- Error rates have not been measured yet. The AI has only been tried on about 65 practice messages written by AI, which do not count as results. Suggested answers were tried on six of them.
+- Error rates have not been measured yet. The AI has only been tried on about 100 practice messages written by AI, which do not count as results. Suggested answers were tried on only a few of them.
 - Event dates, dates for part of the work and content owners are checked by the AI and by short word lists. Unusual wording can still get past both, or cause a question that was not needed.
 - English works best. Dates with Tamil and Hindi month names are read, but most word rules are English with some Hinglish. Suggested answers are always in English.
 - A second budget is found by short word lists, so unusual wording can hide it.

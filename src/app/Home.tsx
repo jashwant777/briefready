@@ -91,7 +91,7 @@ export default function Home({ provider }: { provider: string }) {
               <label htmlFor="message">Client’s message</label>
               <textarea id="message" ref={box} rows={8} value={text} onChange={(e) => setText(e.target.value)} placeholder="Copy it from chat or email. English works best" aria-describedby="privacy message-limit" />
               <TooLong id="message-limit" text={text} max={MAX} />
-              <p id="privacy" className="small">The message is sent to an AI model hosted by {provider}, to be read and to suggest answers. Remove phone numbers, addresses and other private details first. Your draft is kept only in this browser.</p>
+              <p id="privacy" className="small">The message is sent to an AI model hosted by {provider.replace(/,$/, "")}, to be read and to suggest answers. Remove phone numbers, addresses and other private details first. Your draft is kept only in this browser.</p>
               <div className="row">
                 <button className="primary" disabled={busy || !text.trim() || isTooLong(text, MAX)}>{busy ? "Reading the message…" : "Check this message"}</button>
                 {busy && <button type="button" onClick={() => waiting.current?.abort()}>Cancel</button>}
